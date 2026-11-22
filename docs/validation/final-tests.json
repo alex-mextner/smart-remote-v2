@@ -88,7 +88,7 @@
     "tests/test_websocket_freshness.py": "5d9c588a5af73178dd2920a36e475342155cf7761a502e0f9014c46e18f717ab",
     "tests/test_selection_guard.py": "224d29a0c3417e63c6c5b88c61e2889cbd8cd0a49c6c1e7bf5b20ee30a5ef394",
     "tests/test_fusion_bridge.py": "bc47e61088c8050e08b986e7f807bb25b1906e1113ca16fdf185505163c9c29b",
-    "tests/test_runtime.py": "d66bfb29af720ea15208cd8ff8ca77158b80b96d3b97058711adf2d00207ddce",
+    "tests/test_runtime.py": "b211453323653fbea7d560b48d5be1e73cec17e1b36b947b7d3af07ab9f7821d",
     "tests/test_scene_client.py": "70e97dcbb154c4524d12310878670c3013c09ab52f0a686e064f88d7c83845cb",
     "tests/test_scene_contract.py": "c4d87f1b0ae9c6d1c32c2242cbf94e0ec70407e06234459b6a085beb370e9d12",
     "tests/test_durable_cancellation.py": "913fd58bca4edbab5c517702b708eaacd9650c8239731afbff144baf0fb74c59"

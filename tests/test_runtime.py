@@ -626,7 +626,11 @@ class RuntimeRegressions(unittest.IsolatedAsyncioTestCase):
         await self.intent(rt, 26, x=1, slot=9)
         self.assertEqual(rt.plant_views[IEEE]["index"], count - 1)
         await self.intent(rt, 21, slot=1)
+        before = self.latest_text()[0]
         await self.intent(rt, 21, slot=9)
+        # Selection ACK precedes the deliberately independent text job. Wait
+        # for its new complete snapshot, not a scheduler-dependent dict write.
+        await self.until(lambda: self.latest_text()[0] > before)
         self.assertEqual(rt.plant_views[IEEE]["index"], 0)
 
         original = rt.send
