@@ -1,0 +1,13 @@
+{
+  "domain": "smart_remote_v2",
+  "name": "Smart Remote v2",
+  "version": "0.1.0",
+  "codeowners": ["@alex-mextner"],
+  "config_flow": true,
+  "dependencies": ["zha"],
+  "documentation": "https://github.com/alex-mextner/smart-remote-v2",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/alex-mextner/smart-remote-v2/issues",
+  "requirements": []
+}

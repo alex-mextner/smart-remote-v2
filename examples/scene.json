@@ -1,0 +1,490 @@
+{
+  "schema_version": 1,
+  "scene_id": "scene:synthetic-demo",
+  "revision": 1,
+  "units": "m",
+  "root_frame_id": "world",
+  "synthetic": true,
+  "frames": [
+    {
+      "id": "world",
+      "parent_id": null,
+      "translation_m": [
+        0,
+        0,
+        0
+      ],
+      "quaternion_wxyz": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "accuracy_m": 0,
+      "orientation_accuracy_rad": 0,
+      "provenance": {
+        "method": "synthetic",
+        "source_id": "fixture:demo",
+        "timestamp": 0,
+        "clock_id": "simulation"
+      }
+    },
+    {
+      "id": "room:demo",
+      "parent_id": "world",
+      "translation_m": [
+        0,
+        0,
+        0
+      ],
+      "quaternion_wxyz": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "accuracy_m": 0,
+      "orientation_accuracy_rad": 0,
+      "provenance": {
+        "method": "synthetic",
+        "source_id": "fixture:demo",
+        "timestamp": 0,
+        "clock_id": "simulation"
+      }
+    },
+    {
+      "id": "sensor:demo",
+      "parent_id": "room:demo",
+      "translation_m": [
+        5.5,
+        0.5,
+        1.5
+      ],
+      "quaternion_wxyz": [
+        0.7071067811865476,
+        0,
+        0,
+        0.7071067811865476
+      ],
+      "accuracy_m": 0.05,
+      "orientation_accuracy_rad": 0.02,
+      "provenance": {
+        "method": "synthetic",
+        "source_id": "fixture:demo",
+        "timestamp": 0,
+        "clock_id": "simulation"
+      }
+    }
+  ],
+  "objects": [
+    {
+      "id": "room:demo",
+      "kind": "room",
+      "label": "Synthetic room",
+      "capabilities": [
+        "read:presence"
+      ],
+      "metric": {
+        "frame_id": "world",
+        "position_m": [
+          3,
+          2,
+          1.4
+        ],
+        "dimensions_m": [
+          6,
+          4,
+          2.8
+        ],
+        "accuracy_m": 0,
+        "provenance": {
+          "method": "synthetic",
+          "source_id": "fixture:demo",
+          "timestamp": 0,
+          "clock_id": "simulation"
+        }
+      }
+    },
+    {
+      "id": "plant:fern",
+      "kind": "plant",
+      "label": "Demo fern",
+      "capabilities": [
+        "read:soil_moisture",
+        "read:light"
+      ],
+      "metric": {
+        "frame_id": "room:demo",
+        "position_m": [
+          1.4,
+          1.1,
+          0.65
+        ],
+        "dimensions_m": [
+          0.4,
+          0.4,
+          1.3
+        ],
+        "accuracy_m": 0.05,
+        "provenance": {
+          "method": "synthetic",
+          "source_id": "fixture:demo",
+          "timestamp": 0,
+          "clock_id": "simulation"
+        },
+        "aim_points": [
+          {
+            "id": "pot",
+            "position_m": [
+              1.4,
+              1.1,
+              0.2
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "plant:palm",
+      "kind": "plant",
+      "label": "Demo palm",
+      "capabilities": [
+        "read:soil_moisture",
+        "read:light"
+      ],
+      "metric": {
+        "frame_id": "room:demo",
+        "position_m": [
+          3.1,
+          1.2,
+          0.9
+        ],
+        "dimensions_m": [
+          0.8,
+          0.8,
+          1.8
+        ],
+        "accuracy_m": 0.1,
+        "provenance": {
+          "method": "synthetic",
+          "source_id": "fixture:demo",
+          "timestamp": 0,
+          "clock_id": "simulation"
+        }
+      }
+    },
+    {
+      "id": "plant:herb",
+      "kind": "plant",
+      "label": "Demo herb",
+      "capabilities": [
+        "read:soil_moisture"
+      ],
+      "metric": {
+        "frame_id": "room:demo",
+        "position_m": [
+          4.8,
+          3.2,
+          0.4
+        ],
+        "accuracy_m": 0.1,
+        "provenance": {
+          "method": "synthetic",
+          "source_id": "fixture:demo",
+          "timestamp": 0,
+          "clock_id": "simulation"
+        }
+      }
+    },
+    {
+      "id": "light:demo",
+      "kind": "light",
+      "label": "Demo light",
+      "capabilities": [
+        "read:brightness"
+      ],
+      "metric": {
+        "frame_id": "room:demo",
+        "position_m": [
+          3,
+          3.7,
+          1.8
+        ],
+        "accuracy_m": 0.1,
+        "provenance": {
+          "method": "synthetic",
+          "source_id": "fixture:demo",
+          "timestamp": 0,
+          "clock_id": "simulation"
+        }
+      }
+    },
+    {
+      "id": "remote:demo",
+      "kind": "handheld",
+      "label": "Demo remote",
+      "capabilities": [
+        "read:pose"
+      ]
+    },
+    {
+      "id": "person:demo",
+      "kind": "person",
+      "label": "Anonymous demo person",
+      "capabilities": [
+        "read:presence"
+      ]
+    },
+    {
+      "id": "media:tv",
+      "kind": "screen",
+      "label": "TV",
+      "capabilities": [
+        "read:state"
+      ],
+      "metric": {
+        "frame_id": "room:demo",
+        "position_m": [
+          3,
+          3.9,
+          1.2
+        ],
+        "accuracy_m": 0.05,
+        "provenance": {
+          "method": "synthetic",
+          "source_id": "fixture:build-pack",
+          "timestamp": 0,
+          "clock_id": "simulation"
+        }
+      }
+    },
+    {
+      "id": "media:projector",
+      "kind": "screen",
+      "label": "Projector screen",
+      "capabilities": [
+        "read:state"
+      ],
+      "metric": {
+        "frame_id": "room:demo",
+        "position_m": [
+          5.8,
+          2,
+          1.4
+        ],
+        "accuracy_m": 0.05,
+        "provenance": {
+          "method": "synthetic",
+          "source_id": "fixture:build-pack",
+          "timestamp": 0,
+          "clock_id": "simulation"
+        }
+      }
+    },
+    {
+      "id": "media:speaker",
+      "kind": "speaker",
+      "label": "Speaker",
+      "capabilities": [
+        "read:state"
+      ],
+      "metric": {
+        "frame_id": "room:demo",
+        "position_m": [
+          5,
+          3,
+          1
+        ],
+        "accuracy_m": 0.05,
+        "provenance": {
+          "method": "synthetic",
+          "source_id": "fixture:build-pack",
+          "timestamp": 0,
+          "clock_id": "simulation"
+        }
+      }
+    },
+    {
+      "id": "climate:demo",
+      "kind": "climate",
+      "label": "AC",
+      "capabilities": [
+        "read:state"
+      ],
+      "metric": {
+        "frame_id": "room:demo",
+        "position_m": [
+          3,
+          3.8,
+          2.5
+        ],
+        "accuracy_m": 0.05,
+        "provenance": {
+          "method": "synthetic",
+          "source_id": "fixture:build-pack",
+          "timestamp": 0,
+          "clock_id": "simulation"
+        }
+      }
+    },
+    {
+      "id": "light:garland",
+      "kind": "light",
+      "label": "Garland",
+      "capabilities": [
+        "read:state"
+      ],
+      "metric": {
+        "frame_id": "room:demo",
+        "position_m": [
+          1,
+          3.8,
+          2
+        ],
+        "accuracy_m": 0.05,
+        "provenance": {
+          "method": "synthetic",
+          "source_id": "fixture:build-pack",
+          "timestamp": 0,
+          "clock_id": "simulation"
+        }
+      }
+    },
+    {
+      "id": "light:kitchen",
+      "kind": "light",
+      "label": "Kitchen light",
+      "capabilities": [
+        "read:state"
+      ],
+      "metric": {
+        "frame_id": "room:demo",
+        "position_m": [
+          0.5,
+          0.5,
+          2.5
+        ],
+        "accuracy_m": 0.05,
+        "provenance": {
+          "method": "synthetic",
+          "source_id": "fixture:build-pack",
+          "timestamp": 0,
+          "clock_id": "simulation"
+        }
+      }
+    },
+    {
+      "id": "light:hall",
+      "kind": "light",
+      "label": "Hall light",
+      "capabilities": [
+        "read:state"
+      ],
+      "metric": {
+        "frame_id": "room:demo",
+        "position_m": [
+          5.5,
+          0.5,
+          2.5
+        ],
+        "accuracy_m": 0.05,
+        "provenance": {
+          "method": "synthetic",
+          "source_id": "fixture:build-pack",
+          "timestamp": 0,
+          "clock_id": "simulation"
+        }
+      }
+    },
+    {
+      "id": "plants:group",
+      "kind": "plant_group",
+      "label": "Nearby plants",
+      "capabilities": [
+        "read:state"
+      ],
+      "metric": {
+        "frame_id": "room:demo",
+        "position_m": [
+          2.2,
+          1.2,
+          0.7
+        ],
+        "accuracy_m": 0.05,
+        "provenance": {
+          "method": "synthetic",
+          "source_id": "fixture:build-pack",
+          "timestamp": 0,
+          "clock_id": "simulation"
+        }
+      }
+    },
+    {
+      "id": "vacuum:base",
+      "kind": "vacuum_base",
+      "label": "Robot base",
+      "capabilities": [
+        "read:state"
+      ],
+      "metric": {
+        "frame_id": "room:demo",
+        "position_m": [
+          5.6,
+          1,
+          0.2
+        ],
+        "accuracy_m": 0.05,
+        "provenance": {
+          "method": "synthetic",
+          "source_id": "fixture:build-pack",
+          "timestamp": 0,
+          "clock_id": "simulation"
+        }
+      }
+    }
+  ],
+  "schematic": {
+    "room:demo": {
+      "x": 0,
+      "y": 0,
+      "width": 600,
+      "height": 400
+    },
+    "plant:fern": {
+      "x": 30,
+      "y": 40,
+      "width": 70,
+      "height": 60
+    },
+    "plant:palm": {
+      "x": 30,
+      "y": 120,
+      "width": 70,
+      "height": 60
+    },
+    "plant:herb": {
+      "x": 30,
+      "y": 200,
+      "width": 70,
+      "height": 60
+    },
+    "light:demo": {
+      "x": 500,
+      "y": 40,
+      "width": 70,
+      "height": 60
+    },
+    "remote:demo": {
+      "x": 250,
+      "y": 300,
+      "width": 70,
+      "height": 60
+    },
+    "person:demo": {
+      "x": 350,
+      "y": 300,
+      "width": 70,
+      "height": 60
+    }
+  }
+}

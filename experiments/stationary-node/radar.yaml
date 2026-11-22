@@ -1,0 +1,57 @@
+esphome:
+  name: reference-room-radar
+  min_version: 2026.11.0
+esp32:
+  board: esp32-c6-devkitc-1
+  framework:
+    type: esp-idf
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+wifi:
+  networks:
+    - ssid: !secret lab_ssid
+      password: !secret lab_password
+      bssid: !secret lab_ap_bssid
+api:
+  encryption:
+    key: !secret lab_api_key
+uart:
+  id: radar_uart
+  tx_pin: GPIO20
+  rx_pin: GPIO21
+  baud_rate: 115200
+  data_bits: 8
+  parity: NONE
+  stop_bits: 1
+ld6004:
+  id: radar
+  uart_id: radar_uart
+binary_sensor:
+  - platform: ld6004
+    target:
+      name: Radar presence
+sensor:
+  - platform: ld6004
+    target_count:
+      name: Radar target count
+    target_1:
+      x:
+        name: Radar track 1 X
+      y:
+        name: Radar track 1 Y
+      z:
+        name: Radar track 1 Z
+    target_2:
+      x:
+        name: Radar track 2 X
+      y:
+        name: Radar track 2 Y
+      z:
+        name: Radar track 2 Z
+    target_3:
+      x:
+        name: Radar track 3 X
+      y:
+        name: Radar track 3 Y
+      z:
+        name: Radar track 3 Z

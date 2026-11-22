@@ -1,0 +1,306 @@
+"""Render the Russian assembly/integration guide and append actual circuit PDFs."""
+
+from pathlib import Path
+import re
+import textwrap
+from xml.sax.saxutils import escape
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_LEFT
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import (
+    SimpleDocTemplate,
+    Paragraph,
+    Spacer,
+    Image,
+    Table,
+    TableStyle,
+    PageBreak,
+    Preformatted,
+)
+from pypdf import PdfReader, PdfWriter
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "docs" / "smart-remote-build-guide.pdf"
+FONT_DIR = Path("/usr/share/fonts/truetype/dejavu")
+for name, file in (
+    ("Guide", "DejaVuSans.ttf"),
+    ("GuideBold", "DejaVuSans-Bold.ttf"),
+    ("GuideMono", "DejaVuSansMono.ttf"),
+):
+    pdfmetrics.registerFont(TTFont(name, str(FONT_DIR / file)))
+pdfmetrics.registerFontFamily(
+    "Guide", normal="Guide", bold="GuideBold", italic="Guide", boldItalic="GuideBold"
+)
+INK = colors.HexColor("#19333A")
+ACCENT = colors.HexColor("#087E8B")
+PALE = colors.HexColor("#ECF3F3")
+W, H = A4
+WIDTH = W - 84
+STYLES = {
+    "body": ParagraphStyle(
+        "body",
+        fontName="Guide",
+        fontSize=9.1,
+        leading=13.8,
+        textColor=INK,
+        spaceAfter=7,
+    ),
+    "h1": ParagraphStyle(
+        "h1",
+        fontName="GuideBold",
+        fontSize=21,
+        leading=27,
+        textColor=INK,
+        spaceAfter=16,
+        keepWithNext=True,
+    ),
+    "h2": ParagraphStyle(
+        "h2",
+        fontName="GuideBold",
+        fontSize=13,
+        leading=18,
+        textColor=ACCENT,
+        spaceBefore=11,
+        spaceAfter=8,
+        keepWithNext=True,
+    ),
+    "cell": ParagraphStyle(
+        "cell", fontName="Guide", fontSize=8, leading=11.5, textColor=INK
+    ),
+    "th": ParagraphStyle(
+        "th", fontName="GuideBold", fontSize=8.2, leading=11.5, textColor=colors.white
+    ),
+    "code": ParagraphStyle(
+        "code",
+        fontName="GuideMono",
+        fontSize=7.2,
+        leading=10,
+        backColor=PALE,
+        borderPadding=8,
+        spaceAfter=10,
+    ),
+    "small": ParagraphStyle(
+        "small",
+        fontName="Guide",
+        fontSize=8,
+        leading=11,
+        textColor=colors.HexColor("#52666C"),
+        spaceAfter=7,
+    ),
+}
+
+
+def inline(text):
+    text = escape(text)
+    text = re.sub(
+        r"\[([^\]]+)\]\(([^)]+)\)",
+        lambda m: (
+            f'<link href="{m[2]}">{m[1]}</link>'
+            if m[2].startswith("https://")
+            else m[1]
+        ),
+        text,
+    )
+    text = re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", text)
+    text = re.sub(r"`([^`]+)`", r"<font face='GuideMono'>\1</font>", text)
+    return text
+
+
+def para(text, style="body"):
+    return Paragraph(inline(text), STYLES[style])
+
+
+def md(text):
+    lines = text.splitlines()
+    result = []
+    i = 0
+    while i < len(lines):
+        line = lines[i].strip()
+        if not line:
+            i += 1
+            continue
+        if line.startswith("```"):
+            buf = []
+            i += 1
+            while i < len(lines) and not lines[i].startswith("```"):
+                buf.extend(
+                    textwrap.wrap(
+                        lines[i],
+                        width=96,
+                        replace_whitespace=False,
+                        drop_whitespace=False,
+                    )
+                    or [""]
+                )
+                i += 1
+            result.append(Preformatted("\n".join(buf), STYLES["code"]))
+            i += 1
+            continue
+        if line.startswith("|"):
+            rows = []
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                cells = [c.strip() for c in lines[i].strip().strip("|").split("|")]
+                if not all(re.fullmatch(r"[:\- ]+", c) for c in cells):
+                    rows.append(cells)
+                i += 1
+            n = len(rows[0])
+            widths = [WIDTH / n] * n
+            if n == 2:
+                widths = [WIDTH * 0.26, WIDTH * 0.74]
+            data = [
+                [para(c, "th" if r == 0 else "cell") for c in row]
+                for r, row in enumerate(rows)
+            ]
+            table = Table(data, colWidths=widths, repeatRows=1, hAlign="LEFT")
+            table.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, 0), INK),
+                        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, PALE]),
+                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                        ("TOPPADDING", (0, 0), (-1, -1), 7),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+                        ("LINEBELOW", (0, -1), (-1, -1), 0.5, ACCENT),
+                    ]
+                )
+            )
+            result.extend([table, Spacer(1, 10)])
+            continue
+        if line.startswith("# "):
+            result.append(para(line[2:], "h1"))
+        elif line.startswith("## "):
+            result.append(para(line[3:], "h2"))
+        elif line.startswith("!["):
+            pass
+        elif re.match(r"(?:\d+\.\s|-\s)", line):
+            result.append(para(line))
+        else:
+            buf = [line]
+            i += 1
+            while (
+                i < len(lines)
+                and lines[i].strip()
+                and not lines[i].startswith(("#", "|", "```"))
+                and not re.match(r"(?:\d+\.\s|-\s)", lines[i].strip())
+            ):
+                buf.append(lines[i].strip())
+                i += 1
+            result.append(para(" ".join(buf)))
+            continue
+        i += 1
+    return result
+
+
+def header(canvas, doc):
+    canvas.saveState()
+    canvas.setFillColor(INK)
+    canvas.setFont("GuideBold", 8)
+    canvas.drawString(42, H - 29, "SMART REMOTE v2")
+    canvas.setFont("Guide", 8)
+    canvas.drawRightString(W - 42, H - 29, "Revision A · 0.1.0-alpha.1")
+    canvas.setStrokeColor(ACCENT)
+    canvas.setLineWidth(0.7)
+    canvas.line(42, H - 36, W - 42, H - 36)
+    canvas.setFillColor(colors.HexColor("#52666C"))
+    canvas.setFont("Guide", 7)
+    canvas.drawString(
+        42, 26, "Инженерный прототип · физические испытания ещё не выполнены"
+    )
+    canvas.drawRightString(W - 42, 26, str(doc.page))
+    canvas.restoreState()
+
+
+def main():
+    stage = ROOT / ".work" / "guide-content.pdf"
+    stage.parent.mkdir(exist_ok=True)
+    flow = [
+        Spacer(1, 18),
+        para("Пульт для всей комнаты", "h1"),
+        para("Сборочный комплект / 22 ноября 2026", "h2"),
+        para("ESP32-C6 · Touch AMOLED · Zigbee / ZHA · Home Assistant"),
+        Image(
+            str(ROOT / "mechanical/drawings/assembled.png"),
+            width=WIDTH,
+            height=WIDTH * 2 / 3,
+        ),
+        Spacer(1, 14),
+        para(
+            "134 × 52 × 22 мм. PLA + TPU. Утопленные кнопки, два световода, боковая кнопка, LiPo и USB-C. Прошивка, разводка и CAD подготовлены; финальная посадка и поведение требуют первого экземпляра."
+        ),
+        para(
+            "Базовый бюджет: 11 221 RSD. С опциональным компасом: 12 111 RSD. Доставка, импорт и работа задаются отдельно в смете."
+        ),
+        para(
+            "Содержимое: сборка и приёмка, установка HA, API общей сцены, результаты проверок. В конце — оригинальные электрическая и монтажная схемы. Полный BOM, STEP/STL, исходники и образы находятся в комплекте репозитория."
+        ),
+        para("https://github.com/alex-mextner/smart-remote-v2", "small"),
+        PageBreak(),
+    ]
+    for file in (
+        "docs/assembly-ru.md",
+        "integration/README.md",
+        "docs/scene-api.md",
+        "docs/verification.md",
+    ):
+        flow.extend(md((ROOT / file).read_text()))
+        flow.append(PageBreak())
+    flow.extend(
+        [
+            para("Габариты и состав", "h1"),
+            Image(
+                str(ROOT / "mechanical/drawings/dimensions.png"),
+                width=WIDTH,
+                height=WIDTH * 1040 / 1320,
+            ),
+            para(
+                "Номинальные размеры параметрической модели. Посадки bare-модуля уточняются по реальному экземпляру.",
+                "small",
+            ),
+            PageBreak(),
+            para("Сборка корпуса", "h1"),
+            Image(
+                str(ROOT / "mechanical/drawings/exploded.png"),
+                width=WIDTH,
+                height=WIDTH * 1160 / 1450,
+            ),
+            para(
+                "Подробная ориентация деталей, винты, клей и printable coupons: mechanical/README.md. Латунный груз отделён от аккумулятора.",
+                "small",
+            ),
+        ]
+    )
+    doc = SimpleDocTemplate(
+        str(stage),
+        pagesize=A4,
+        rightMargin=42,
+        leftMargin=42,
+        topMargin=54,
+        bottomMargin=43,
+        title="Smart Remote v2 — инструкция по сборке",
+        author="Smart Remote v2",
+        pageCompression=1,
+    )
+    doc.build(flow, onFirstPage=header, onLaterPages=header)
+    writer = PdfWriter()
+    writer.append(PdfReader(str(stage)))
+    for file in ("hardware/schematic.pdf", "hardware/wiring.pdf"):
+        writer.append(PdfReader(str(ROOT / file)))
+    writer.add_metadata(
+        {
+            "/Title": "Smart Remote v2 — сборка, интеграция и схемы",
+            "/Author": "Smart Remote v2",
+            "/Subject": "Revision A engineering prototype",
+        }
+    )
+    with OUT.open("wb") as f:
+        writer.write(f)
+    print(f"{OUT}: {len(writer.pages)} pages, {OUT.stat().st_size} bytes")
+
+
+if __name__ == "__main__":
+    main()

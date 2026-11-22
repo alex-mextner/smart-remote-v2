@@ -1,0 +1,4 @@
+# Compile test for owned-lab settings only. Replace both values before field use.
+CONFIG_LAB_RESPONDER_BSSID="02:00:00:00:00:21"
+CONFIG_LAB_RESPONDER_CHANNEL=1
+CONFIG_LAB_REPORT_LIMIT=3

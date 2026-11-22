@@ -1,0 +1,107 @@
+{
+  "scene_file": "spatial_scene.json",
+  "automatic_pointing": false,
+  "remotes": [
+    {
+      "ieee": "00:11:22:33:44:55:66:77"
+    }
+  ],
+  "targets": [
+    {
+      "slot": 1,
+      "object_id": "media:tv",
+      "profile": "media",
+      "entity_id": "media_player.demo_tv",
+      "label": "TV",
+      "capabilities": 287,
+      "navigation_entity": "remote.demo_tv",
+      "browser_apps": [],
+      "pointer_entity": null
+    },
+    {
+      "slot": 2,
+      "object_id": "media:projector",
+      "profile": "media",
+      "entity_id": "media_player.demo_projector",
+      "label": "Projector",
+      "capabilities": 287,
+      "navigation_entity": "remote.demo_projector",
+      "browser_apps": [],
+      "pointer_entity": null
+    },
+    {
+      "slot": 3,
+      "object_id": "media:speaker",
+      "profile": "media",
+      "entity_id": "media_player.demo_speaker",
+      "label": "Speaker",
+      "capabilities": 29
+    },
+    {
+      "slot": 4,
+      "object_id": "climate:demo",
+      "profile": "climate",
+      "entity_id": "climate.demo_ac",
+      "label": "AC",
+      "capabilities": 3
+    },
+    {
+      "slot": 5,
+      "object_id": "light:demo",
+      "profile": "light",
+      "entity_id": "light.demo_sofa",
+      "label": "Sofa light",
+      "capabilities": 225
+    },
+    {
+      "slot": 6,
+      "object_id": "light:garland",
+      "profile": "light",
+      "entity_id": "light.demo_garland",
+      "label": "Garland",
+      "capabilities": 225
+    },
+    {
+      "slot": 7,
+      "object_id": "light:kitchen",
+      "profile": "light",
+      "entity_id": "light.demo_kitchen",
+      "label": "Kitchen",
+      "capabilities": 225
+    },
+    {
+      "slot": 8,
+      "object_id": "light:hall",
+      "profile": "light",
+      "entity_id": "light.demo_hall",
+      "label": "Hall",
+      "capabilities": 225
+    },
+    {
+      "slot": 9,
+      "object_id": "plants:group",
+      "profile": "plants",
+      "entity_id": null,
+      "label": "Plants",
+      "capabilities": 512
+    },
+    {
+      "slot": 10,
+      "object_id": "vacuum:base",
+      "profile": "vacuum",
+      "entity_id": "vacuum.demo_robot",
+      "label": "Robot",
+      "capabilities": 512
+    }
+  ],
+  "plant_radius_m": 1.5,
+  "plant_sensors": {
+    "plant:fern": {
+      "moisture": "sensor.demo_fern_moisture"
+    },
+    "plant:palm": {
+      "moisture": "sensor.demo_palm_moisture"
+    }
+  },
+  "pointer_endpoints": {}
+}

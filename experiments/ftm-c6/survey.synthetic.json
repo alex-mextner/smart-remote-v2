@@ -1,0 +1,16 @@
+{
+  "synthetic": true,
+  "initiator_id": "synthetic-c6",
+  "target_id": "synthetic-remote",
+  "frame_id": "synthetic-world",
+  "responders": {
+    "02:00:00:00:00:21": {
+      "channel": 1,
+      "anchor_id": "synthetic-anchor-1",
+      "position_m": [1.0, 2.0, 1.5],
+      "position_covariance_m2": [[0.01,0,0],[0,0.01,0],[0,0,0.01]],
+      "range_variance_m2": 0.25,
+      "range_bias_m": 0.15
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "step_solids": 3,
+  "intersection_mm3": [],
+  "stl_meshes": {
+    "compass_pod_tray": {
+      "triangles": 9284,
+      "volume_mm3": 4043.31,
+      "open_or_nonmanifold_edges": 0
+    },
+    "compass_pod_lid": {
+      "triangles": 7340,
+      "volume_mm3": 1795.76,
+      "open_or_nonmanifold_edges": 0
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "config": {
+    "step": {"user": {"title": "Connect your remote", "description": "Install the custom ZHA quirk and prepare the private target bindings first. The file is relative to the Home Assistant configuration directory.", "data": {"bindings_file": "Private bindings JSON file"}}},
+    "error": {"invalid_config": "The JSON file is missing or invalid. It must contain remotes and targets."},
+    "abort": {"single_instance_allowed": "The shared remote gateway is already configured."}
+  }
+}

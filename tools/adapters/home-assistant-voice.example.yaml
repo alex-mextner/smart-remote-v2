@@ -1,0 +1,41 @@
+# Example Home Assistant package. Replace the two deployment-specific identifiers;
+# set smart_remote_voice_authorization to the complete "Bearer <token>" string.
+rest_command:
+  smart_remote_voice_start:
+    url: https://voice-host.example.invalid:8766/v1/voice/start
+    method: POST
+    headers:
+      Authorization: !secret smart_remote_voice_authorization
+    content_type: application/json
+    payload: '{{ {"object_id": object_id, "event_id": event_id, "issued_at_ms": issued_at_ms | int} | to_json }}'
+    timeout: 2
+  smart_remote_voice_stop:
+    url: https://voice-host.example.invalid:8766/v1/voice/stop
+    method: POST
+    headers:
+      Authorization: !secret smart_remote_voice_authorization
+    content_type: application/json
+    payload: '{{ {"object_id": object_id, "event_id": event_id, "issued_at_ms": issued_at_ms | int} | to_json }}'
+    timeout: 2
+automation:
+  - alias: Smart Remote native TV voice
+    mode: queued
+    max: 8
+    triggers:
+      - trigger: event
+        event_type: smart_remote_v2_voice_start
+        id: start
+      - trigger: event
+        event_type: smart_remote_v2_voice_stop
+        id: stop
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ trigger.event.data.ieee == '02:00:00:00:00:00:00:01'
+             and trigger.event.data.object_id == 'example_tv' }}
+    actions:
+      - action: "{{ 'rest_command.smart_remote_voice_start' if trigger.id == 'start' else 'rest_command.smart_remote_voice_stop' }}"
+        data:
+          object_id: "{{ trigger.event.data.object_id }}"
+          event_id: "{{ trigger.event.context.id }}"
+          issued_at_ms: "{{ (as_timestamp(trigger.event.time_fired) * 1000) | int }}"

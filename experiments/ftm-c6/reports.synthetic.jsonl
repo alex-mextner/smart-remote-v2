@@ -1,0 +1,2 @@
+{"schema":1,"boot":42,"attempt":1,"bssid":"02:00:00:00:00:21","channel":1,"start_us":100000,"report_us":200000,"status":"report_failed","sdk_status":2,"entries":0}
+{"schema":1,"boot":42,"attempt":2,"bssid":"02:00:00:00:00:21","channel":1,"start_us":1500000,"report_us":1750000,"status":"ok","sdk_status":0,"entries":16,"distance_cm":415,"rtt_ns":28}

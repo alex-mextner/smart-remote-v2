@@ -1,0 +1,10 @@
+packages:
+  radar: !include radar.yaml
+espectre:
+  traffic_generator_mode: ping
+binary_sensor:
+  - platform: espectre
+    motion:
+      name: WiFi motion
+    calibrating:
+      name: WiFi motion calibration

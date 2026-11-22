@@ -1,0 +1,11 @@
+*.bin binary
+*.stl binary
+*.step -diff -whitespace linguist-generated=true
+*.pdf binary
+*.png binary
+*.xlsx binary
+hardware/assembly-top.svg -diff -whitespace linguist-generated=true
+hardware/fabrication/** linguist-generated=true
+firmware/main/remote_font.c -whitespace linguist-generated=true
+firmware/main/remote_font.LICENSE -whitespace linguist-vendored=true
+firmware/licenses/** -whitespace linguist-vendored=true

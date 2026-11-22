@@ -1,0 +1,23 @@
+find:
+  name: Find remote
+  description: Sound the beeper and vibrate a paired remote for a bounded duration.
+  fields:
+    ieee:
+      required: true
+      selector:
+        text:
+    seconds:
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 30
+          unit_of_measurement: s
+sync:
+  name: Synchronize targets
+  description: Send the currently published target manifest to an awake paired remote.
+  fields:
+    ieee:
+      required: true
+      selector:
+        text:

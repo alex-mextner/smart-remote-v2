@@ -1,0 +1,6 @@
+# Name, Type, SubType, Offset, Size
+nvs,data,nvs,,24K
+phy_init,data,phy,,4K
+factory,app,factory,0x10000,4M
+zb_storage,data,fat,,16K
+zb_fct,data,fat,,4K

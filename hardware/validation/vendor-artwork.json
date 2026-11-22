@@ -1,0 +1,16 @@
+{
+  "source": "https://files.waveshare.com/wiki/ESP32-C6-Touch-AMOLED-1.8/ESP32-C6-Touch-AMOLED-1.8-Schematic.pdf",
+  "sha256": "6bc07ff8bd40298e20f60a6f4f99550f5215f85457504c78bbfb16a348f6b56d",
+  "page": 2,
+  "scale_basis": "least-squares regression of eleven Altium pad-center tag positions on nominal 1.5 mm pitch",
+  "points_per_mm": 14.37273,
+  "bare_pcb_outline_xy_mm_approx": [
+    33.04,
+    40.64
+  ],
+  "hole_pitch_xy_mm_approx": [
+    24.02,
+    36.02
+  ],
+  "limits": "Vector centerline bounding box; graphical, not toleranced. No glass, port, thickness, or component-height measurements."
+}

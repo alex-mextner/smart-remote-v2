@@ -1,0 +1,7 @@
+# Status and text control
+
+Downlink fixed packet kind3 action24, current scene revision and target slot. Media: x volume percent0..100, y bits mute0/playing1/on2/browser_active3. Light: x brightness percent, y color temperature Kelvin. Climate: x setpoint in0.1°C, y mode off0/heat1/cool2/auto3/fan4/dry5. Plants: x nearby count, y stale-reading count. Vacuum: x battery percent, y idle0/cleaning1/returning2/docked3/paused4. Unavailable readings are represented by x=-1; do not invent zero. Control action21 selects a target without powering it, x=y=0. Selection must not interrupt an active gesture/clutch.
+
+Command0x04 downlink is a ZCL octet string: header `<BIIHIBBB` (18bytes), version1,session:u32,scene_revision:u32,slot:u16,snapshot_serial:u32,page_index:u8,page_count:u8,text_length:u8; then UTF8 text<=48bytes. Count1..16. Page boundaries are byte-safe, not physical UI pagination. Receiver stages one snapshot, expires incomplete snapshots after5s, and presents text only after all pages with matching identity arrive. Unknown scene/slot/session is rejected. Source freshness is formatted by the host; it is independent of scene geometry provenance. No page can contain commands.
+
+After scene commit preserve previous selected slot when still present, otherwise choose lowest slot. Cancel pending input when changing scene revision. Displayed state is authoritative host state when received; local haptic indicates input acceptance only.

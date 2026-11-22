@@ -1,0 +1,194 @@
+{
+  "dimensions_mm": [
+    52,
+    134,
+    22
+  ],
+  "volumes_cm3": {
+    "compass_port_plug": 0.044,
+    "display_saddle_1": 0.357,
+    "display_saddle_2": 0.357,
+    "back": 0.33,
+    "power": 0.331,
+    "voice": 0.331,
+    "play_pause": 0.332,
+    "lightguide_left": 0.113,
+    "lightguide_right": 0.113,
+    "side_clutch": 0.165,
+    "foot_1": 0.16,
+    "foot_2": 0.16,
+    "foot_3": 0.16,
+    "foot_4": 0.16,
+    "lower_shell": 23.317,
+    "upper_shell": 16.87,
+    "edge_marker_optional": 0.002,
+    "protected_cell_limit": 8.782,
+    "brass": 5.815,
+    "expansion_pcb": 2.6,
+    "switch_power": 0.142,
+    "switch_play_pause": 0.142,
+    "switch_voice": 0.142,
+    "switch_back": 0.142,
+    "carrier_part_05": 0.022,
+    "carrier_part_06": 0.009,
+    "carrier_part_07": 0.005,
+    "carrier_part_08": 0.004,
+    "carrier_part_09": 0.003,
+    "carrier_part_10": 0.003,
+    "carrier_part_11": 0.003,
+    "carrier_part_12": 0.003,
+    "carrier_part_13": 0.002,
+    "carrier_part_14": 0.002,
+    "carrier_part_15": 0.001,
+    "carrier_part_16": 0.001,
+    "carrier_part_17": 0.001,
+    "carrier_part_18": 0.001,
+    "carrier_part_19": 0.001,
+    "carrier_part_20": 0.001,
+    "carrier_part_21": 0.001,
+    "carrier_part_22": 0.001,
+    "carrier_part_23": 0.001,
+    "lra_envelope": 0.348,
+    "beeper_envelope": 0.408,
+    "glass_envelope": 1.732,
+    "module_pcb": 1.339,
+    "module_rear_keepout": 3.985,
+    "side_switch": 0.133
+  },
+  "intersection_mm3": [],
+  "step_reimport_solids": 49,
+  "stl_meshes": {
+    "back": {
+      "triangles": 2132,
+      "volume_mm3": 329.69,
+      "open_or_nonmanifold_edges": 0
+    },
+    "ballast_half_spacer": {
+      "triangles": 444,
+      "volume_mm3": 2907.7,
+      "open_or_nonmanifold_edges": 0
+    },
+    "compass_port_plug": {
+      "triangles": 836,
+      "volume_mm3": 43.82,
+      "open_or_nonmanifold_edges": 0
+    },
+    "coupon_display": {
+      "triangles": 9186,
+      "volume_mm3": 4753.61,
+      "open_or_nonmanifold_edges": 0
+    },
+    "coupon_foot": {
+      "triangles": 1270,
+      "volume_mm3": 397.08,
+      "open_or_nonmanifold_edges": 0
+    },
+    "coupon_key": {
+      "triangles": 572,
+      "volume_mm3": 317.94,
+      "open_or_nonmanifold_edges": 0
+    },
+    "coupon_m2_pilots": {
+      "triangles": 1704,
+      "volume_mm3": 1399.37,
+      "open_or_nonmanifold_edges": 0
+    },
+    "display_saddle_1": {
+      "triangles": 1588,
+      "volume_mm3": 356.65,
+      "open_or_nonmanifold_edges": 0
+    },
+    "display_saddle_2": {
+      "triangles": 1588,
+      "volume_mm3": 356.65,
+      "open_or_nonmanifold_edges": 0
+    },
+    "edge_marker_optional": {
+      "triangles": 444,
+      "volume_mm3": 1.57,
+      "open_or_nonmanifold_edges": 0
+    },
+    "foot_1": {
+      "triangles": 444,
+      "volume_mm3": 159.78,
+      "open_or_nonmanifold_edges": 0
+    },
+    "foot_2": {
+      "triangles": 444,
+      "volume_mm3": 159.78,
+      "open_or_nonmanifold_edges": 0
+    },
+    "foot_3": {
+      "triangles": 444,
+      "volume_mm3": 159.78,
+      "open_or_nonmanifold_edges": 0
+    },
+    "foot_4": {
+      "triangles": 444,
+      "volume_mm3": 159.78,
+      "open_or_nonmanifold_edges": 0
+    },
+    "lightguide_left": {
+      "triangles": 2568,
+      "volume_mm3": 112.51,
+      "open_or_nonmanifold_edges": 0
+    },
+    "lightguide_right": {
+      "triangles": 2564,
+      "volume_mm3": 112.51,
+      "open_or_nonmanifold_edges": 0
+    },
+    "lower_shell": {
+      "triangles": 29488,
+      "volume_mm3": 23315.56,
+      "open_or_nonmanifold_edges": 0
+    },
+    "play_pause": {
+      "triangles": 2744,
+      "volume_mm3": 331.87,
+      "open_or_nonmanifold_edges": 0
+    },
+    "power": {
+      "triangles": 2460,
+      "volume_mm3": 330.81,
+      "open_or_nonmanifold_edges": 0
+    },
+    "side_clutch": {
+      "triangles": 1148,
+      "volume_mm3": 165.42,
+      "open_or_nonmanifold_edges": 0
+    },
+    "upper_shell": {
+      "triangles": 22316,
+      "volume_mm3": 16868.53,
+      "open_or_nonmanifold_edges": 0
+    },
+    "voice": {
+      "triangles": 2632,
+      "volume_mm3": 331.0,
+      "open_or_nonmanifold_edges": 0
+    }
+  },
+  "button_shell_travel_checked_mm": [
+    0,
+    0.15,
+    0.35
+  ],
+  "carrier_interface_matches": true,
+  "lightguide_clearance": {
+    "left": {
+      "emitter_gap_mm": 0.405,
+      "fully_pressed_key_gap_mm": {
+        "back": 0.25,
+        "voice": 0.25
+      }
+    },
+    "right": {
+      "emitter_gap_mm": 0.405,
+      "fully_pressed_key_gap_mm": {
+        "power": 0.25,
+        "play_pause": 0.25
+      }
+    }
+  }
+}

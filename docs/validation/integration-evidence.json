@@ -1,0 +1,133 @@
+{
+  "reviewed_at_utc": "2026-11-22T18:26:09.880Z",
+  "scope": "Offline integration regression review; no owner HA instance, Zigbee radio or actuators used",
+  "framework_environment": {
+    "python": "3.14.10",
+    "homeassistant": "2026.11.2",
+    "zigpy": "2.4.1",
+    "zha": "2.4.3",
+    "zha-quirks": "2.4.1",
+    "probatio": "0.13.0",
+    "aiohttp": "3.14.5",
+    "cryptography": "50.0.2"
+  },
+  "public_scene_environment": {
+    "python": "3.12.14",
+    "numpy": "2.3.5",
+    "source_path": "../spatial-fusion/src"
+  },
+  "summary": {
+    "python_tests_passed": 43,
+    "python_tests_failed": 0,
+    "public_tests_skipped": 0,
+    "c_host_binaries_passed": 2
+  },
+  "boundaries": [
+    "Recorded physical radio send instead of real device I/O",
+    "Registered actual HA services representing device I/O, deliberately delayed state feedback",
+    "Actual aiohttp client/server on loopback; HA client factory supplied with that client because host interface enumeration is unavailable in test kernel",
+    "Injected failures and scheduling barriers only at durable physical _write boundary",
+    "Real Zigpy Device/Endpoint/Cluster/schema with mocked ControllerApplication radio boundary"
+  ],
+  "suites": [
+    {
+      "label": "real_home_assistant_runtime",
+      "command": "python -m unittest discover -s tests -p test_runtime.py -v",
+      "tests": 19,
+      "seconds": 1.205,
+      "exit_code": 0,
+      "output": "test_test_environment_uses_exact_framework_pins (test_runtime.FrameworkContract.test_test_environment_uses_exact_framework_pins) ... ok\ntest_binding_changes_advance_manifest_revision_and_reject_old_intents (test_runtime.RuntimeRegressions.test_binding_changes_advance_manifest_revision_and_reject_old_intents) ... ok\ntest_brightness_burst_from_off_accumulates_before_turn_on_feedback (test_runtime.RuntimeRegressions.test_brightness_burst_from_off_accumulates_before_turn_on_feedback) ... ok\ntest_disabled_capability_blocks_even_configured_override (test_runtime.RuntimeRegressions.test_disabled_capability_blocks_even_configured_override) ... Remote command failed: ValueError\nok\ntest_duplicate_command_remains_deduplicated_after_reload (test_runtime.RuntimeRegressions.test_duplicate_command_remains_deduplicated_after_reload) ... ok\ntest_error_after_atomic_replace_poison_blocks_further_effects (test_runtime.RuntimeRegressions.test_error_after_atomic_replace_poison_blocks_further_effects) ... Remote command failed: OSError\nok\ntest_failed_scene_write_never_publishes_new_revision (test_runtime.RuntimeRegressions.test_failed_scene_write_never_publishes_new_revision) ... ok\ntest_host_controls_and_text_serials_advance_after_reload (test_runtime.RuntimeRegressions.test_host_controls_and_text_serials_advance_after_reload) ... ok\ntest_latest_pointer_motion_keeps_click_and_context_barriers (test_runtime.RuntimeRegressions.test_latest_pointer_motion_keeps_click_and_context_barriers) ... ok\ntest_new_boot_never_inherits_old_boot_control_sequence (test_runtime.RuntimeRegressions.test_new_boot_never_inherits_old_boot_control_sequence) ... ok\ntest_pending_selection_is_retried_and_commits_only_on_confirmation (test_runtime.RuntimeRegressions.test_pending_selection_is_retried_and_commits_only_on_confirmation) ... ok\ntest_plants_show_complete_readonly_list_on_entry_and_sensor_change (test_runtime.RuntimeRegressions.test_plants_show_complete_readonly_list_on_entry_and_sensor_change) ... Remote command failed: ValueError\nok\ntest_pointer_http_expiry_uses_remaining_queue_lifetime (test_runtime.RuntimeRegressions.test_pointer_http_expiry_uses_remaining_queue_lifetime) ... ok\ntest_real_zigpy_quirk_deserializes_and_routes_through_ha_bus (test_runtime.RuntimeRegressions.test_real_zigpy_quirk_deserializes_and_routes_through_ha_bus) ... Executing <Task pending name='Task-75' coro=<RuntimeRegressions.test_real_zigpy_quirk_deserializes_and_routes_through_ha_bus() running at tests/test_runtime.py:161> wait_for=<Future pending cb=[_chain_future.<locals>._call_check_cancel() at <python-runtime>/lib/python3.14/asyncio/futures.py:393, <1 more>, Task.task_wakeup()] created at <python-runtime>/lib/python3.14/asyncio/base_events.py:460> cb=[_run_until_complete_cb() at <python-runtime>/lib/python3.14/asyncio/base_events.py:181] created at <python-runtime>/lib/python3.14/asyncio/runners.py:110> took 0.782 seconds\nok\ntest_relative_bursts_accumulate_while_real_state_stays_delayed (test_runtime.RuntimeRegressions.test_relative_bursts_accumulate_while_real_state_stays_delayed) ... ok\ntest_scene_and_session_writes_do_not_restore_old_scene (test_runtime.RuntimeRegressions.test_scene_and_session_writes_do_not_restore_old_scene) ... ok\ntest_status_keeps_captured_target_while_waiting_for_radio_lock (test_runtime.RuntimeRegressions.test_status_keeps_captured_target_while_waiting_for_radio_lock) ... ok\ntest_text_snapshot_is_not_retagged_when_boot_changes_mid_send (test_runtime.RuntimeRegressions.test_text_snapshot_is_not_retagged_when_boot_changes_mid_send) ... ok\ntest_write_failure_blocks_actuation_and_poison_blocks_followup (test_runtime.RuntimeRegressions.test_write_failure_blocks_actuation_and_poison_blocks_followup) ... Remote command failed: OSError\nRemote command failed: OSError\nok\n\n----------------------------------------------------------------------\nRan 19 tests in 1.205s\n\nOK\n"
+    },
+    {
+      "label": "pure_contracts",
+      "command": "python -m unittest discover -s tests -p test_core.py -v",
+      "tests": 22,
+      "seconds": 0.004,
+      "exit_code": 0,
+      "output": "test_capabilities_are_checked_before_override (test_core.Contracts.test_capabilities_are_checked_before_override) ... ok\ntest_duplicate_power_is_not_replayed (test_core.Contracts.test_duplicate_power_is_not_replayed) ... ok\ntest_finder_cannot_arrive_as_handset_intent (test_core.Contracts.test_finder_cannot_arrive_as_handset_intent) ... ok\ntest_incomplete_manifest_never_commits (test_core.Contracts.test_incomplete_manifest_never_commits) ... ok\ntest_light_brightness_and_temperature_are_independent (test_core.Contracts.test_light_brightness_and_temperature_are_independent) ... ok\ntest_malformed_wire_is_rejected (test_core.Contracts.test_malformed_wire_is_rejected) ... ok\ntest_no_action_before_explicit_hello (test_core.Contracts.test_no_action_before_explicit_hello) ... ok\ntest_plants_block_all_writes_even_custom_overrides (test_core.Contracts.test_plants_block_all_writes_even_custom_overrides) ... ok\ntest_power_climate_turns_off_without_resetting_temperature (test_core.Contracts.test_power_climate_turns_off_without_resetting_temperature) ... ok\ntest_relative_orientation_does_not_automatically_become_world_pose (test_core.Contracts.test_relative_orientation_does_not_automatically_become_world_pose) ... ok\ntest_retired_session_cannot_replace_new_session (test_core.Contracts.test_retired_session_cannot_replace_new_session) ... ok\ntest_scene_compare_and_swap_preserves_extension_and_layout (test_core.Contracts.test_scene_compare_and_swap_preserves_extension_and_layout) ... ok\ntest_scene_cycle_is_rejected (test_core.Contracts.test_scene_cycle_is_rejected) ... ok\ntest_scene_manifest_unicode_and_crc_roundtrip (test_core.Contracts.test_scene_manifest_unicode_and_crc_roundtrip) ... ok\ntest_select_target_has_no_actuation (test_core.Contracts.test_select_target_has_no_actuation) ... ok\ntest_text_pages_keep_utf8_boundaries (test_core.Contracts.test_text_pages_keep_utf8_boundaries) ... ok\ntest_unknown_device_state_does_not_toggle_power (test_core.Contracts.test_unknown_device_state_does_not_toggle_power) ... ok\ntest_unknown_height_is_not_filled_with_zero (test_core.Contracts.test_unknown_height_is_not_filled_with_zero) ... ok\ntest_unpaired_source_and_expired_queue_rejected (test_core.Contracts.test_unpaired_source_and_expired_queue_rejected) ... ok\ntest_volume_mute_is_explicit_and_step_is_bounded (test_core.Contracts.test_volume_mute_is_explicit_and_step_is_bounded) ... ok\ntest_wire_signed_step_golden (test_core.Contracts.test_wire_signed_step_golden) ... ok\ntest_wrong_crc_does_not_replace_active_map (test_core.Contracts.test_wrong_crc_does_not_replace_active_map) ... ok\n\n----------------------------------------------------------------------\nRan 22 tests in 0.004s\n\nOK\n"
+    },
+    {
+      "label": "public_scene_contract",
+      "command": "PYTHONPATH=../spatial-fusion/src python -m unittest discover -s tests -p test_scene_contract.py -v",
+      "tests": 2,
+      "seconds": 0.011,
+      "exit_code": 0,
+      "output": "test_example_projection_roundtrips_through_public_scene (test_scene_contract.SceneContract.test_example_projection_roundtrips_through_public_scene) ... ok\ntest_nested_editor_extensions_are_private_and_preserved (test_scene_contract.SceneContract.test_nested_editor_extensions_are_private_and_preserved) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.011s\n\nOK\n"
+    },
+    {
+      "label": "c_host_contracts",
+      "command": "sh firmware/tests/run.sh",
+      "binaries": 2,
+      "exit_code": 0,
+      "output": "gesture, timing, lock and packet checks passed\nlamp axes, plant restrictions, manifest integrity, replay and expiry checks passed\n"
+    }
+  ],
+  "source_sha256": {
+    "firmware/main/app.c": "60f2c54d983d7f394b36e7e4703c145d31e76fa025cfb2a1e1306f267c597a32",
+    "firmware/main/scene.h": "e5ffe1e9a2a757c8831aa6d2272c28f08e05221897dcd36f2d4a84f9b3e98e32",
+    "firmware/main/wire.h": "c34e2ca4957eddd82f4cdaa414832f23c6a5ab304cbf160893ee325944806037",
+    "firmware/tests/scene.c": "6c0c40c62c2718e4ea3d8f5599c4683c8cc7a90594244e7ad58746688b796e4b",
+    "integration/custom_components/smart_remote_v2/__init__.py": "be2edd6ebdbbb2b47d043a3b3df1d10689b5db7ee9894eda4e32f02613a5e006",
+    "integration/custom_components/smart_remote_v2/config_flow.py": "3af626c5230bee1670d53d658ffeb1f94fab05e65a3745c9c6aa926687cf457a",
+    "integration/custom_components/smart_remote_v2/const.py": "0029c96f8e42f0656bf229f4acc42a8581e24f9cf5deea5f62a04ba84861b6f5",
+    "integration/custom_components/smart_remote_v2/core/__init__.py": "04d08be64f8ba2defb55cab3a741ac145469da91e791759d1fe98169bc0e11ba",
+    "integration/custom_components/smart_remote_v2/core/gateway.py": "090aed9a34c170d4a203d265c3b8c713293cd819b61a3c11c1d57e5aa1cc51a2",
+    "integration/custom_components/smart_remote_v2/core/queue.py": "ef6c93ffb9530d9013093fd1a89cf31505e3710931604d2105051a426876adbb",
+    "integration/custom_components/smart_remote_v2/core/scene.py": "6f7c562d0098652df9dfe53540da8e6f96fa327ebf3ed9707b8c3bb92bddb2ab",
+    "integration/custom_components/smart_remote_v2/core/wire.py": "0f913211d20d69962af4fcaee49df088269172b18668aa9abf5b68237318d8c7",
+    "integration/custom_components/smart_remote_v2/durable.py": "aeb78fe344e71e7bc177f639789f087cbc63fe4aba13e256aa394fb6be2892d0",
+    "integration/custom_components/smart_remote_v2/runtime.py": "7c003b1cdaf82b2f98213bc5bea24c4b72ae7f7561a396a0d444e61709574117",
+    "integration/custom_components/smart_remote_v2/websocket.py": "0c18b9b8a5c1a09321e910dfcc1e6eb1b4f1d15add37c260d37a5d69d3683135",
+    "integration/zha_quirks/smart_remote_v2.py": "8d96a6defdb5019dcc69280fd607af10cbfa5d0c82d6bff8d023dfd272771c4c",
+    "tests/test_core.py": "64920cd4ea7b23466df58d951a02e7e240376fb918f1d98cb6119376fac54d0b",
+    "tests/test_runtime.py": "5a62d8abed9abebd01e0b4720011a6a463e233e7e6b9e31d1ef84fb02e2104ff",
+    "tests/test_scene_contract.py": "d234939f49b9dd888384f6ca973a2d4a6d6d03bb9b43ec5385d45fd10a671ede"
+  },
+  "public_scene_sha256": {
+    "scene.py": "99c12e6e540636b9666389ed930fe3b5cbcca2ff655bdaf2ecc6670b3033b4f7",
+    "geometry.py": "79a4fdc42917000dbdbd92ee2dbe2f3386bee1a8e84a6a3a29b5ba037447713b"
+  },
+  "dependency_freeze_sha256": "1c146e753ee71848aa2b52c1906b8e44ded6f3c691c95221535bd62a66052dca",
+  "baseline_source_sha256": {
+    "firmware/main/app.c": "60f2c54d983d7f394b36e7e4703c145d31e76fa025cfb2a1e1306f267c597a32",
+    "firmware/main/scene.h": "e5ffe1e9a2a757c8831aa6d2272c28f08e05221897dcd36f2d4a84f9b3e98e32",
+    "firmware/main/wire.h": "c34e2ca4957eddd82f4cdaa414832f23c6a5ab304cbf160893ee325944806037",
+    "firmware/tests/scene.c": "6c0c40c62c2718e4ea3d8f5599c4683c8cc7a90594244e7ad58746688b796e4b",
+    "integration/custom_components/smart_remote_v2/__init__.py": "be2edd6ebdbbb2b47d043a3b3df1d10689b5db7ee9894eda4e32f02613a5e006",
+    "integration/custom_components/smart_remote_v2/config_flow.py": "3af626c5230bee1670d53d658ffeb1f94fab05e65a3745c9c6aa926687cf457a",
+    "integration/custom_components/smart_remote_v2/const.py": "0029c96f8e42f0656bf229f4acc42a8581e24f9cf5deea5f62a04ba84861b6f5",
+    "integration/custom_components/smart_remote_v2/core/__init__.py": "04d08be64f8ba2defb55cab3a741ac145469da91e791759d1fe98169bc0e11ba",
+    "integration/custom_components/smart_remote_v2/core/gateway.py": "090aed9a34c170d4a203d265c3b8c713293cd819b61a3c11c1d57e5aa1cc51a2",
+    "integration/custom_components/smart_remote_v2/core/queue.py": "ef6c93ffb9530d9013093fd1a89cf31505e3710931604d2105051a426876adbb",
+    "integration/custom_components/smart_remote_v2/core/scene.py": "9809d4096a8cfd17fed907a762ff6fd0ff57a793f7f81c50691183847c3fadba",
+    "integration/custom_components/smart_remote_v2/core/wire.py": "0f913211d20d69962af4fcaee49df088269172b18668aa9abf5b68237318d8c7",
+    "integration/custom_components/smart_remote_v2/durable.py": "aeb78fe344e71e7bc177f639789f087cbc63fe4aba13e256aa394fb6be2892d0",
+    "integration/custom_components/smart_remote_v2/runtime.py": "7c003b1cdaf82b2f98213bc5bea24c4b72ae7f7561a396a0d444e61709574117",
+    "integration/custom_components/smart_remote_v2/websocket.py": "0c18b9b8a5c1a09321e910dfcc1e6eb1b4f1d15add37c260d37a5d69d3683135",
+    "integration/zha_quirks/smart_remote_v2.py": "8d96a6defdb5019dcc69280fd607af10cbfa5d0c82d6bff8d023dfd272771c4c",
+    "tests/test_core.py": "64920cd4ea7b23466df58d951a02e7e240376fb918f1d98cb6119376fac54d0b",
+    "tests/test_runtime.py": "5a62d8abed9abebd01e0b4720011a6a463e233e7e6b9e31d1ef84fb02e2104ff",
+    "tests/test_scene_contract.py": "ef165bbaf6b9819d4d6ff11218da692d919e7bb7602b0572ce5b62f9df1243a3"
+  },
+  "followup": {
+    "at_utc": "2026-11-22T18:29:20.121Z",
+    "scope": "Final nested scene-extension retention: save projection back through compare-and-swap; no additional scope.",
+    "results": [
+      {
+        "label": "public_scene_contract",
+        "tests": 2,
+        "seconds": 0.011,
+        "exit_code": 0,
+        "output": "test_example_projection_roundtrips_through_public_scene (test_scene_contract.SceneContract.test_example_projection_roundtrips_through_public_scene) ... ok\ntest_nested_editor_extensions_are_private_and_preserved (test_scene_contract.SceneContract.test_nested_editor_extensions_are_private_and_preserved) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.011s\n\nOK\n"
+      },
+      {
+        "label": "pure_contracts",
+        "tests": 22,
+        "seconds": 0.004,
+        "exit_code": 0,
+        "output": "test_capabilities_are_checked_before_override (test_core.Contracts.test_capabilities_are_checked_before_override) ... ok\ntest_duplicate_power_is_not_replayed (test_core.Contracts.test_duplicate_power_is_not_replayed) ... ok\ntest_finder_cannot_arrive_as_handset_intent (test_core.Contracts.test_finder_cannot_arrive_as_handset_intent) ... ok\ntest_incomplete_manifest_never_commits (test_core.Contracts.test_incomplete_manifest_never_commits) ... ok\ntest_light_brightness_and_temperature_are_independent (test_core.Contracts.test_light_brightness_and_temperature_are_independent) ... ok\ntest_malformed_wire_is_rejected (test_core.Contracts.test_malformed_wire_is_rejected) ... ok\ntest_no_action_before_explicit_hello (test_core.Contracts.test_no_action_before_explicit_hello) ... ok\ntest_plants_block_all_writes_even_custom_overrides (test_core.Contracts.test_plants_block_all_writes_even_custom_overrides) ... ok\ntest_power_climate_turns_off_without_resetting_temperature (test_core.Contracts.test_power_climate_turns_off_without_resetting_temperature) ... ok\ntest_relative_orientation_does_not_automatically_become_world_pose (test_core.Contracts.test_relative_orientation_does_not_automatically_become_world_pose) ... ok\ntest_retired_session_cannot_replace_new_session (test_core.Contracts.test_retired_session_cannot_replace_new_session) ... ok\ntest_scene_compare_and_swap_preserves_extension_and_layout (test_core.Contracts.test_scene_compare_and_swap_preserves_extension_and_layout) ... ok\ntest_scene_cycle_is_rejected (test_core.Contracts.test_scene_cycle_is_rejected) ... ok\ntest_scene_manifest_unicode_and_crc_roundtrip (test_core.Contracts.test_scene_manifest_unicode_and_crc_roundtrip) ... ok\ntest_select_target_has_no_actuation (test_core.Contracts.test_select_target_has_no_actuation) ... ok\ntest_text_pages_keep_utf8_boundaries (test_core.Contracts.test_text_pages_keep_utf8_boundaries) ... ok\ntest_unknown_device_state_does_not_toggle_power (test_core.Contracts.test_unknown_device_state_does_not_toggle_power) ... ok\ntest_unknown_height_is_not_filled_with_zero (test_core.Contracts.test_unknown_height_is_not_filled_with_zero) ... ok\ntest_unpaired_source_and_expired_queue_rejected (test_core.Contracts.test_unpaired_source_and_expired_queue_rejected) ... ok\ntest_volume_mute_is_explicit_and_step_is_bounded (test_core.Contracts.test_volume_mute_is_explicit_and_step_is_bounded) ... ok\ntest_wire_signed_step_golden (test_core.Contracts.test_wire_signed_step_golden) ... ok\ntest_wrong_crc_does_not_replace_active_map (test_core.Contracts.test_wrong_crc_does_not_replace_active_map) ... ok\n\n----------------------------------------------------------------------\nRan 22 tests in 0.004s\n\nOK\n"
+      }
+    ]
+  },
+  "review_checkpoint": "Pre-format source after nested extension retention. Runtime and C suites ran at the baseline; the affected 22 core and 2 public scene tests were rerun after the final scene change. Formatting and final release CI occur later."
+}

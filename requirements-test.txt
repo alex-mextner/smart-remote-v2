@@ -1,0 +1,6 @@
+# Actual framework regression environment used for this prototype.
+homeassistant==2026.11.2
+zigpy==2.4.1
+zha==2.4.3
+zha-quirks==2.4.1
+probatio==0.13.0
