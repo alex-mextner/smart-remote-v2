@@ -63,14 +63,22 @@ int main(void) {
     scene_part(&s, 88, frame, 25, 401);
     commit[1] = 3;
     assert(!scene_part(&s, 88, commit, 21, 10500));
-    selection_request_t r = {2, 5};
+    selection_request_t r = {.slot=2, .revision=5};
     uint8_t ix = 99;
-    assert(!resolve_selection(&r, &expected, true, &ix) && r.slot == 2 && ix == 99);
-    assert(resolve_selection(&r, &expected, false, &ix) && ix == 0 && !r.slot);
-    r = (selection_request_t){2, 4};
-    assert(!resolve_selection(&r, &expected, false, &ix) && !r.slot);
-    char chunks[16][49] = {"Fern: moist\nOr", "chid: dry"}, document[769];
-    join_snapshot(document, chunks, 2);
-    assert(!strcmp(document, "Fern: moist\nOrchid: dry"));
+    assert(!resolve_selection(&r, &expected, true, 1, 50, &ix) && r.slot == 2 && ix == 99);
+    assert(resolve_selection(&r, &expected, false, 1, 50, &ix) && ix == 0 && !r.slot);
+    r = (selection_request_t){.slot=2, .revision=4};
+    assert(!resolve_selection(&r, &expected, false, 1, 50, &ix) && !r.slot);
+    r = (selection_request_t){.slot=2, .revision=5, .orientation_epoch=4, .pose_uptime=100, .ttl=100};
+    assert(!resolve_selection(&r,&expected,true,4,150,&ix) && r.slot==2);
+    assert(!resolve_selection(&r,&expected,false,4,201,&ix) && !r.slot); // expired while held
+    r = (selection_request_t){.slot=2, .revision=5, .orientation_epoch=4, .pose_uptime=100, .ttl=100};
+    assert(!resolve_selection(&r,&expected,true,5,120,&ix) && !r.slot); // lost epoch, still held
+    r = (selection_request_t){.slot=2, .revision=5, .orientation_epoch=5, .pose_uptime=100, .ttl=100};
+    assert(resolve_selection(&r,&expected,false,5,120,&ix) && ix==0);
+    r = (selection_request_t){.slot=2, .revision=5, .orientation_epoch=5, .pose_uptime=UINT32_MAX-49, .ttl=100};
+    assert(resolve_selection(&r,&expected,false,5,10,&ix)); // monotonic32 rollover
+    r = (selection_request_t){.slot=2, .revision=5};
+    assert(resolve_selection(&r,&expected,false,99,100000,&ix)); // manual choice is not pose-gated
     puts("lamp axes, plant restrictions, manifest integrity, replay and expiry checks passed");
 }

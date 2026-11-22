@@ -1,24 +1,24 @@
 {
   "as_of": "2026-11-22",
-  "basis": "All rows RSD; verified local shelf prices and separate unquoted planning allowances. Freight, import costs, labor and spares outside stated lot excluded.",
+  "basis": "All rows in RSD. Seller-listed local prices are separated from unquoted planning allowances. Indexed stock and prices must be reconfirmed. Freight, import costs, labor and spares outside the stated lot are excluded.",
   "totals_RSD": {
-    "base": 11221,
+    "base": 11321,
     "optional": 890
   },
-  "local_verified_base_RSD": 3980,
+  "local_verified_base_RSD": 4080,
   "items": [
     {
       "group": "base",
       "reference": "MAIN",
-      "item": "Waveshare SKU 33305, bare ESP32-C6-Touch-AMOLED-1.8",
+      "item": "Waveshare SKU 32769 ESP32-C6-Touch-AMOLED-2.06; remove factory case",
       "quantity": 1,
       "unit_currency": "RSD",
-      "unit_price": 3890,
-      "extended_RSD": 3890,
+      "unit_price": 3990,
+      "extended_RSD": 3990,
       "price_basis": "seller listing, Serbia",
-      "source_url": "https://malina314.com/proizvod/esp32-c6-touch-amoled-1-8/",
+      "source_url": "https://malina314.com/proizvod/esp32-c6-touch-amoled-2-06/",
       "check_date": "2026-11-22",
-      "notes": "Direct local listing 1 on hand incl VAT. Confirm SKU/revision and pack contents."
+      "notes": "Seller indexed listing returned 2026-11-22: 2 listed, including VAT. Reconfirm live price and stock. Support the fragile panel flex during disassembly."
     },
     {
       "group": "base",
@@ -226,7 +226,7 @@
       "price_basis": "budget estimate, Serbian stock unconfirmed",
       "source_url": "https://www.adafruit.com/product/1578",
       "check_date": "2026-11-22",
-      "notes": "Reference pack; Serbian transport/availability unconfirmed. Includes protected cell and 2.0mm PH plug."
+      "notes": "Reference protected pack 29x36x4.75 mm. Case limit rotated 38x31.5x6.5 mm includes clearance. Verify the actual pack and connector; local stock unconfirmed."
     },
     {
       "group": "base",
@@ -237,14 +237,14 @@
       "unit_price": 380,
       "extended_RSD": 380,
       "price_basis": "budget estimate, Serbian stock unconfirmed",
-      "source_url": "https://docs.waveshare.com/ESP32-C6-Touch-AMOLED-1.8",
+      "source_url": "https://docs.waveshare.com/ESP32-C6-Touch-AMOLED-2.06",
       "check_date": "2026-11-22",
       "notes": "Mandatory if selected pack is used; use insulated keyed adapter. Pitch alone does not define mating series."
     },
     {
       "group": "base",
       "reference": "W2",
-      "item": "Flexible insulated hookup wire, polyimide, heatshrink, wire restraints",
+      "item": "Flexible wire, insulation, restraints; two M2x6 optional pod-lid screws",
       "quantity": 1,
       "unit_currency": "RSD",
       "unit_price": 300,
@@ -252,7 +252,7 @@
       "price_basis": "consumable allowance",
       "source_url": "",
       "check_date": "2026-11-22",
-      "notes": "Includes J1/J2/J3/J4/J5 bare pad harnesses. No pin headers."
+      "notes": "Combined consumables and small-fastener allowance. Includes J1–J5 bare-pad harnesses and two accessory lid screws if the pod is built. No pin headers."
     },
     {
       "group": "base",
@@ -270,7 +270,7 @@
     {
       "group": "base",
       "reference": "CASE",
-      "item": "PLA (PETG optional), TPU, coupon and print-material consumption",
+      "item": "White PLA shells and keys, translucent guides, light-gray TPU feet, fit coupons",
       "quantity": 1,
       "unit_currency": "RSD",
       "unit_price": 350,
@@ -278,12 +278,12 @@
       "price_basis": "consumable allowance",
       "source_url": "",
       "check_date": "2026-11-22",
-      "notes": "Material only; excludes print labor, printer purchase and commercial bureau fee."
+      "notes": "Material allowance only, including fit coupons and optional pod. Includes rigid 0.7 mm cell tray; excludes labor and commercial printing."
     },
     {
       "group": "base",
       "reference": "FAST1",
-      "item": "M2x14 low pan head, <=4.3 mm head",
+      "item": "M2x8 low pan head, <=4.3mm head",
       "quantity": 5,
       "unit_currency": "RSD",
       "unit_price": 15,
@@ -291,12 +291,12 @@
       "price_basis": "budget estimate, Serbian stock unconfirmed",
       "source_url": "",
       "check_date": "2026-11-22",
-      "notes": ""
+      "notes": "Head diameter ≤4.3 mm, height ≤1.6 mm; verify actual heads and thread fit."
     },
     {
       "group": "base",
       "reference": "FAST2",
-      "item": "M2x6 carrier screws",
+      "item": "M2x4 carrier screws",
       "quantity": 4,
       "unit_currency": "RSD",
       "unit_price": 12,
@@ -309,7 +309,7 @@
     {
       "group": "base",
       "reference": "FAST3",
-      "item": "M2x4 saddle screws",
+      "item": "M2x3 saddle screws",
       "quantity": 4,
       "unit_currency": "RSD",
       "unit_price": 12,
@@ -322,7 +322,7 @@
     {
       "group": "base",
       "reference": "BALLAST",
-      "item": "Deburred brass 36.4x16x10 mm, R1 corners",
+      "item": "Two brass plates: 34x28x3 mm and 30x28x2 mm with motor cutout",
       "quantity": 1,
       "unit_currency": "RSD",
       "unit_price": 550,
@@ -330,7 +330,7 @@
       "price_basis": "budget estimate, Serbian stock unconfirmed",
       "source_url": "",
       "check_date": "2026-11-22",
-      "notes": "Full-weight variant included; fabrication fee uncertain."
+      "notes": "R1 corners; use the supplied DXF profile for the 14 mm motor cutout. Approximately 36 g total; combined fabrication allowance."
     },
     {
       "group": "base",
@@ -356,7 +356,7 @@
       "price_basis": "seller listing, Serbia",
       "source_url": "https://malina314.com/proizvod/bmm150-3-axis/",
       "check_date": "2026-11-22",
-      "notes": "Direct local listing 3 on hand. Optional harness only; no interior mount qualified."
+      "notes": "Prior seller listing: 3 at 890 RSD. Optional external pod; final assembly magnetic quality requires measurement."
     }
   ]
 }

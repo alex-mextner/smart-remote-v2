@@ -18,7 +18,9 @@ static inline bool allowed(target_t t, enum action a) {
         return false;
     if (a == SELECT)
         return true;
-    if (t.kind == 4 || t.kind == 5)
+    if (t.kind == 4)
+        return (a == INFO || a == TEXT_PAGE) && (t.caps & CAP_INFO);
+    if (t.kind == 5)
         return a == INFO && (t.caps & CAP_INFO);
     switch (a) {
     case UP:

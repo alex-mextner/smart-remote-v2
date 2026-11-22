@@ -1,0 +1,85 @@
+{
+  "revision": "B",
+  "version": "0.2.0-alpha.1",
+  "target": "ESP32-C6-Touch-AMOLED-2.06",
+  "idf": "5.5.5",
+  "idf_commit": "b774170ff46c393eeb5e495ea37936038d3f4f4f",
+  "bsp": "waveshare/esp32_c6_touch_amoled_2_06@2.0.0",
+  "lvgl": "9.3.0",
+  "compiler": "riscv32-esp-elf 14.2.0_20260121",
+  "source_inputs_sha256": {
+    "firmware/CMakeLists.txt": "fb619c9f7cd0b381f3ce9572568891d2b20c2dc8df38fde144a6a0c8ce6a0c69",
+    "firmware/dependencies.lock": "2a0f6f985a899865d7215fd997bdc7ea261cd1984ac4b2ea92bf509207396ea3",
+    "firmware/main/CMakeLists.txt": "f71838780082cbcc2a0d63bce3925149142436b05e84aa326153b3fd72225826",
+    "firmware/main/Kconfig.projbuild": "2e3d5b9a8e88768efefbbfef08761e747da65ef42291f93df1ed3d46c910cd84",
+    "firmware/main/actions.h": "9adc1fc731072c30ebe7ea05ef855a6d3a72f51c425783847260474941a0100a",
+    "firmware/main/app.c": "1d97097bf73da3ff5626932e4e01216a99a2beb460e7c503f9949d0032ea13cf",
+    "firmware/main/attitude.c": "6d5321352536e0ed26ecbd1a08a5d02c07de7a1b22a44cc1ecff4887cc548794",
+    "firmware/main/attitude.h": "598f93f27b271362f8007d6cd38a6c668e6ce0e94ccaf1691608ffe87420f70f",
+    "firmware/main/beacon.c": "ce0683b8c676be84effc315fffcebc691e61efc9bf0e348d3866668e1c3789a4",
+    "firmware/main/board.c": "7497b4353dfa3c5e6235ea0d9498f8c4a4d819458bfc878eaf33c76e6711497b",
+    "firmware/main/board.h": "635697826f14a894f9dc38eb04518ea7ce7081c0645c7953c7ad180363f50611",
+    "firmware/main/diagnostics.c": "339ed8d52263d86d68e8751ff8fa56070c6d454b9a4f560ef6944dbc7f764071",
+    "firmware/main/diagnostics.h": "958c43122380e57184834d4ec85bbbe3f1583aaa411551204f01e1236103a532",
+    "firmware/main/gesture.c": "3d1faf2ad3cfee0dd6e71ec8b663089a01c133c2b972fbc2a9fe70774475762b",
+    "firmware/main/gesture.h": "9f3b6575830f48bff8f0d186332b8418abc89f6a0010dc492d76a2bfafd7a5ac",
+    "firmware/main/idf_component.yml": "7b45ee72975f17decc02b87b5de21e44b8d99c9e99cead2ab6c76352b806d13b",
+    "firmware/main/magnetometer.c": "af35b6cfb68f30107f79ee8f063e54226a8a9f2dff94f054f885a7b504526880",
+    "firmware/main/magnetometer.h": "d18697ddbc8a68367750565bc53f6bf145d12b335525d1d0a9c22ded76ebbbff",
+    "firmware/main/pose.h": "827089dc7678132a51f81f39543d84472524190873112eb2b12dd49c429acf6d",
+    "firmware/main/radio.c": "8c9420e816f1d1bcdd3f9cf46b02ab94c85dae3168549efb8252d52fb0d465e3",
+    "firmware/main/radio.h": "a8ed21642420ac5cafe253239055af5ce37923ecd869172e806bbe6388efd6bd",
+    "firmware/main/remote_font.c": "00b496c028327fe37a0522b77cd39a0d3562fc6f87de8bf2f11b0b40255935e9",
+    "firmware/main/scene.h": "a5c283b703c3c59c2b1cfa7351e47ad17a4861c7282bc1f4dd271c95e319a2a7",
+    "firmware/main/text_snapshot.h": "ea6a60490691fadae1e4165d764b59e72e58987557f27797093823892f0c2af4",
+    "firmware/main/vendor/bmm150/bmm150.c": "0976fedb93808789a63dc3c35c6554e4cef5967a8ac3c3daa5e6c9e8b82a71d1",
+    "firmware/main/vendor/bmm150/bmm150.h": "8ab084b4d7217b3b99b3da552b313b19f0556ae3612d7cfcc0ec6bcef44e1494",
+    "firmware/main/vendor/bmm150/bmm150_defs.h": "4a5058a7461b7b0f788f28cf7a4fc633a4cb73b4df8b3cafb7b8eb910ea80a24",
+    "firmware/main/wire.h": "8306164a70359f5b0e734ad7cbb5df51ef64a784fb42f834d522193747359b48",
+    "firmware/partitions.csv": "064460cabcc030aa7a04443b1e63259d1cbbdeabfd46ea4f321056a9d1551620",
+    "firmware/sdkconfig.commissioning": "35bebd711f64e843392f74ebf695bee013d01e2cfafc22bb4add9f57cdd293e4",
+    "firmware/sdkconfig.defaults": "176d3932b8c02ea11421a3f12dab7d417bbb1465919d1fab30bafebcd7d6d62d"
+  },
+  "builds": {
+    "normal": {
+      "compiled": true,
+      "BMM150": false,
+      "USB_IMU": false,
+      "USB_MAG": false,
+      "app": {
+        "bytes": 1165504,
+        "sha256": "09a3f776b6db9c9c3e47e6defde9d2c0108e3706b770edeb987ccff4389fd311"
+      },
+      "DIRAM_static_used": 225992,
+      "DIRAM_remaining_before_runtime_allocations": 226120
+    },
+    "commissioning": {
+      "compiled": true,
+      "BMM150": true,
+      "USB_IMU": true,
+      "USB_MAG": true,
+      "app": {
+        "bytes": 1170560,
+        "sha256": "567b26cca8b1be502af8da253a263c50544f7659f64526fff54f72469c794542"
+      }
+    }
+  },
+  "native_test_executables": [
+    "core",
+    "scene",
+    "attitude",
+    "text_snapshot",
+    "bmm150_transport",
+    "pose"
+  ],
+  "native_result": "pass",
+  "sanitizers": {
+    "modules": [
+      "attitude",
+      "text_snapshot"
+    ],
+    "address_undefined": "pass",
+    "leak_detector": "disabled: runtime uses ptrace; these modules allocate no heap"
+  },
+  "validation_scope": "Build, source checks and host behavior only. No physical board or household device was actuated."
+}

@@ -1,0 +1,4 @@
+aiohttp==3.14.5
+numpy==2.5.5
+scipy==1.18.1
+spatial-fusion @ git+https://github.com/alex-mextner/spatial-fusion.git@48eb592bddfb1aeb4e139dea6bda51c14eedf4a5

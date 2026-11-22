@@ -1,0 +1,4 @@
+# USB-only commissioning build; normal release defaults keep these disabled.
+CONFIG_REMOTE_BMM150=y
+CONFIG_REMOTE_MAG_DIAGNOSTICS=y
+CONFIG_REMOTE_IMU_DIAGNOSTICS=y

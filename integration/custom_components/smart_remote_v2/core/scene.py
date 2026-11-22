@@ -267,6 +267,10 @@ class SceneStore:
     def revision(self):
         return self._data["revision"]
 
+    @property
+    def root_frame_id(self):
+        return self._data["root_frame_id"]
+
     def snapshot(self):
         return copy.deepcopy(self._data)
 

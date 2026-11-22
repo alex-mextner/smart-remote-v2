@@ -1,5 +1,8 @@
 #include "actions.h"
 #include "scene.h"
+#include "text_snapshot.h"
+#include "attitude.h"
+#include "diagnostics.h"
 #include "board.h"
 #include "radio.h"
 #include "bsp/esp-bsp.h"
@@ -25,10 +28,11 @@ static selection_request_t pending_selection;
 static bool confirm_pending;
 static uint32_t session, seq, pose_seq, latest_control, activity, last_hello, find_until, last_find;
 static uint32_t last_sent, last_ack, haptic_time;
-static char measured[64], document[769], pending_pages[16][49];
-static uint16_t page_mask, pending_slot, page_slot;
-static uint32_t page_serial, pending_serial, page_start;
-static uint8_t page_total, pending_total;
+static char measured[64], document[TEXT_CAPACITY + 1];
+static text_snapshot_t text_staging;
+static uint16_t page_slot;
+static bool page_ready;
+static int ui_width, ui_height;
 static target_t last_recipient, held_target;
 static uint8_t held, raw_keys, chosen;
 static uint32_t raw_since, back_since;
@@ -39,7 +43,7 @@ static lv_obj_t *title, *status, *state_label, *footer, *disc, *guides, *swatche
     *list_text;
 static lv_point_t origin, point;
 static const char *status_text = "Waiting for Zigbee";
-static float bias[3], q[4] = {1, 0, 0, 0};
+static attitude_t attitude;
 static uint32_t now_ms(void) { return esp_timer_get_time() / 1000; }
 static void describe(void) {
     const char *label =
@@ -48,7 +52,7 @@ static void describe(void) {
     lv_label_set_text(status,
                       board_charge_verified() ? status_text : "PMU fault: disconnect battery");
     lv_label_set_text(state_label, measured);
-    bool plant_pages = g.target.kind == 4 && page_total && page_slot == g.target.slot;
+    bool plant_pages = g.target.kind == 4 && page_ready && page_slot == g.target.slot;
     if (plant_pages && !picker)
         lv_obj_remove_flag(list_scroll, LV_OBJ_FLAG_HIDDEN);
     else
@@ -64,7 +68,7 @@ static void describe(void) {
         else
             lv_obj_add_flag(swatches[i], LV_OBJ_FLAG_HIDDEN);
     }
-    lv_label_set_text(footer, plant_pages && !picker     ? "Info"
+    lv_label_set_text(footer, plant_pages && !picker     ? "<       Info       >"
                               : picker                   ? "Tap left / right to choose"
                               : allowed(g.target, COLOR) ? ""
                               : allowed(g.target, MUTE) ? (browser_active ? "Unmute         Pointer"
@@ -127,8 +131,8 @@ static void apply_scene(void) {
     for (int i = 0; i < active.count; i++)
         if (active.entries[i].target.slot == old_slot)
             chosen = i;
-    page_total = pending_total = 0;
-    page_serial = pending_serial = 0;
+    page_ready = false;
+    text_staging = (text_snapshot_t){0};
     ignore_touch = g.touch || ignore_touch;
     g = (gesture_t){.emit = send_action, .target = active.entries[chosen].target};
     armed = !held;
@@ -143,41 +147,22 @@ static void controls(uint32_t now) {
     uint32_t age;
     while (radio_receive(&cmd, bytes, &n, &age)) {
         if (cmd == 4) {
-            if (age >= 5000 || n < 18 || bytes[0] != 1 || u32(bytes + 1) != session ||
-                u32(bytes + 5) != active.revision || bytes[15] >= bytes[16] || bytes[16] > 16 ||
-                bytes[17] > 48 || n != 18 + bytes[17] || !utf8_ok(bytes + 18, bytes[17], true))
+            if (age >= TEXT_TIMEOUT_MS || n < 18)
                 continue;
             uint16_t slot = u16(bytes + 9);
-            uint32_t serial = u32(bytes + 11);
-            if (!slot || (page_total && serial <= page_serial))
-                continue;
             bool exists = false;
             for (int i = 0; i < active.count; i++)
-                if (active.entries[i].target.slot == slot)
+                if (active.entries[i].target.slot == slot &&
+                    active.entries[i].target.kind == 4)
                     exists = true;
             if (!exists)
                 continue;
-            if (!pending_total || serial > pending_serial || now - page_start > 5000) {
-                pending_slot = slot;
-                pending_serial = serial;
-                page_start = now;
-                pending_total = bytes[16];
-                page_mask = 0;
-            }
-            if (pending_slot != slot || pending_serial != serial || pending_total != bytes[16])
-                continue;
-            uint8_t i = bytes[15];
-            memcpy(pending_pages[i], bytes + 18, bytes[17]);
-            pending_pages[i][bytes[17]] = 0;
-            page_mask |= 1u << i;
-            if (page_mask == ((1u << pending_total) - 1)) {
-                join_snapshot(document, pending_pages, pending_total);
-                lv_label_set_text(list_text, document);
+            if (text_snapshot_part(&text_staging, session, active.revision, bytes, n, now)) {
+                text_snapshot_commit(&text_staging, document);
+                lv_label_set_text_static(list_text, document);
                 lv_obj_scroll_to_y(list_scroll, 0, LV_ANIM_OFF);
-                page_total = pending_total;
+                page_ready = true;
                 page_slot = slot;
-                page_serial = serial;
-                pending_total = 0;
                 describe();
             }
             continue;
@@ -258,12 +243,18 @@ static void controls(uint32_t now) {
         } else if (f.action == FIND_STOP && !f.y && !f.slot && !f.x) {
             latest_control = f.sequence;
             find_until = 0;
-        } else if (f.action == SELECT && !f.y && !f.x && !needs_sync &&
-                   f.revision == active.revision) {
+        } else if (f.action == SELECT && !needs_sync && f.revision == active.revision) {
+            uint32_t expected_epoch = (uint16_t)f.x | ((uint32_t)(uint16_t)f.y << 16);
+            if (expected_epoch &&
+                (expected_epoch != attitude.orientation_epoch || f.ttl > 100 ||
+                 now - f.uptime >= f.ttl))
+                continue;
             for (int i = 0; i < active.count; i++)
                 if (active.entries[i].target.slot == f.slot) {
                     latest_control = f.sequence;
-                    pending_selection = (selection_request_t){f.slot, f.revision};
+                    pending_selection = (selection_request_t){.slot = f.slot,
+                        .revision = f.revision, .orientation_epoch = expected_epoch,
+                        .pose_uptime = f.uptime, .ttl = f.ttl};
                     break;
                 }
         }
@@ -279,6 +270,9 @@ static void touch(lv_event_t *ev) {
     if (!in)
         return;
     lv_indev_get_point(in, &point);
+    // Gesture coordinates use a stable logical canvas on every supported panel.
+    point.x = point.x * 368 / ui_width;
+    point.y = point.y * 448 / ui_height;
     uint32_t now = now_ms();
     activity = now;
     if (event == LV_EVENT_PRESSED) {
@@ -318,8 +312,13 @@ static void touch(lv_event_t *ev) {
             picker = true;
             describe();
         } else if (origin.y > 365 && abs(dx) < 25 && abs(dy) < 25) {
-            if (g.target.kind == 4 && page_total) {
-                send_action(g.target, INFO, 0, 0);
+            if (g.target.kind == 4 && page_ready) {
+                if (point.x < 122)
+                    send_action(g.target, TEXT_PAGE, -1, 0);
+                else if (point.x >= 246)
+                    send_action(g.target, TEXT_PAGE, 1, 0);
+                else
+                    send_action(g.target, INFO, 0, 0);
             } else if (allowed(g.target, COLOR))
                 send_action(g.target, COLOR, point.x / 92, 0);
             else if (allowed(g.target, MUTE) && point.x < 184)
@@ -408,28 +407,38 @@ static void update_keys(uint32_t now) {
         describe();
     }
 }
-static void motion(uint32_t now, float dt) {
+static void motion(uint32_t now) {
     static uint32_t last_pose;
-    float w[3];
-    if (!board_gyro(w) || dt <= 0 || dt > .08f)
+    static int64_t last_sample_us;
+    static uint8_t continuity_reports;
+    float acceleration[3], raw_rates[3];
+    int64_t sample_us;
+    int sample_result = board_motion(acceleration, raw_rates, &sample_us);
+    if (sample_result <= 0) {
+        if (sample_result < 0 && attitude.initialized) {
+            attitude_discontinuity(&attitude);
+            continuity_reports = 3;
+            if (!attitude.orientation_epoch)
+                esp_restart();
+        }
         return;
+    }
+    float dt = last_sample_us ? (sample_us - last_sample_us) * .000001f : .012f;
+    last_sample_us = sample_us;
+    diagnostics_imu(session, sample_us, acceleration, raw_rates);
+    bool bias_allowed = !g.side && !g.touch && !held && !find_until &&
+                        now - haptic_time > 120;
+    if (!attitude_update(&attitude, acceleration, raw_rates, dt, bias_allowed)) {
+        if (attitude.initialized) {
+            continuity_reports = 3;
+            if (!attitude.orientation_epoch)
+                esp_restart();
+        }
+        return;
+    }
+    const float *w = attitude.rates;
     if (!find_until && now - haptic_time > 120 && fabsf(w[0]) + fabsf(w[1]) + fabsf(w[2]) > 40)
         activity = now;
-    bool quiet = fabsf(w[0]) < 2 && fabsf(w[1]) < 2 && fabsf(w[2]) < 2;
-    for (int i = 0; i < 3; i++) {
-        if (!g.side && quiet)
-            bias[i] += .005f * (w[i] - bias[i]);
-        w[i] -= bias[i];
-    }
-    float ax = w[0] * dt * .008726646f, ay = w[1] * dt * .008726646f, az = w[2] * dt * .008726646f;
-    float a = q[0], b = q[1], c = q[2], d = q[3];
-    q[0] += -b * ax - c * ay - d * az;
-    q[1] += a * ax + c * az - d * ay;
-    q[2] += a * ay + d * ax - b * az;
-    q[3] += a * az + b * ay - c * ax;
-    float norm = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-    for (int i = 0; i < 4; i++)
-        q[i] /= norm;
     if (g.side && (raw_keys & 16)) {
         if (now - haptic_time < 35)
             return;
@@ -440,14 +449,19 @@ static void motion(uint32_t now, float dt) {
     } else if (!g.side && !needs_sync && now - last_pose >= 200) {
         if (pose_seq == UINT32_MAX)
             esp_restart();
-        radio_pose(session, ++pose_seq, q);
-        last_pose = now;
+        if (radio_pose(session, ++pose_seq, attitude.q, continuity_reports ? 0 : 1,
+                       attitude.orientation_epoch, (uint32_t)(sample_us / 1000))) {
+            if (continuity_reports)
+                continuity_reports--;
+            last_pose = now;
+        }
     }
 }
 static void update_selection(void) {
     uint8_t index;
     if (resolve_selection(&pending_selection, &active,
-                          held || raw_keys || g.touch || g.side || ignore_touch, &index)) {
+                          held || raw_keys || g.touch || g.side || ignore_touch,
+                          attitude.orientation_epoch, now_ms(), &index)) {
         if (index != chosen) {
             measured[0] = 0;
             browser_active = false;
@@ -489,15 +503,21 @@ static void list_interaction(lv_event_t *ev) {
 }
 static void poll(lv_timer_t *timer) {
     (void)timer;
-    static uint32_t last;
     uint32_t now = now_ms();
     board_service_haptic(now);
     controls(now);
     update_keys(now);
-    update_selection();
     beacon_enable(!(raw_keys & 16) && !g.side && radio_joined());
-    motion(now, (now - last) * .001f);
-    last = now;
+    motion(now);
+    update_selection();
+    static uint32_t last_magnetic;
+    if (!g.side && now - last_magnetic >= 100 && now - haptic_time > 200) {
+        float field[3];
+        int64_t sample_us;
+        if (board_magnetic(field, &sample_us))
+            diagnostics_mag(session, sample_us, field);
+        last_magnetic = now;
+    }
     if (needs_sync && radio_joined() && now - last_hello >= 2000) {
         packet_t hello = {
             .kind = 4, .session = session, .action = STATE, .x = 1, .ttl = 5000, .uptime = now};
@@ -518,11 +538,19 @@ static void poll(lv_timer_t *timer) {
         brightness = level;
     board_outputs(now - activity < 3000, finding && now - last_find < 160);
 }
+static int sx(int value) { return value * ui_width / 368; }
+static int sy(int value) { return value * ui_height / 448; }
+static void position(lv_obj_t *object, int x, int y) {
+    lv_obj_set_pos(object, sx(x), sy(y));
+}
+static void dimensions(lv_obj_t *object, int width, int height) {
+    lv_obj_set_size(object, sx(width), sy(height));
+}
 static lv_obj_t *label(lv_obj_t *parent, int x, int y, int width) {
     lv_obj_t *obj = lv_label_create(parent);
-    lv_obj_set_width(obj, width);
+    lv_obj_set_width(obj, sx(width));
     lv_obj_set_style_text_font(obj, &remote_font, 0);
-    lv_obj_set_pos(obj, x, y);
+    position(obj, x, y);
     lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_color(obj, lv_color_hex(0xffffff), 0);
     return obj;
@@ -535,6 +563,13 @@ void app_main(void) {
     } while (!session);
     bootloader_random_disable();
     board_init();
+    board_gyro_bias(attitude.bias);
+    // Commissioning chords held across boot must never become device actions.
+    if (!board_keys(&held))
+        held = 0;
+    raw_keys = held;
+    armed = false;
+    raw_since = now_ms();
     radio_init();
     beacon_init();
     if (!bsp_display_start()) {
@@ -542,27 +577,30 @@ void app_main(void) {
         return;
     }
     lvgl_port_lock(0);
+    ui_width = lv_display_get_horizontal_resolution(lv_display_get_default());
+    ui_height = lv_display_get_vertical_resolution(lv_display_get_default());
     lv_obj_t *screen = lv_screen_active();
-    lv_obj_set_style_bg_color(screen, lv_color_hex(0x090f16), 0);
+    lv_obj_set_style_bg_color(screen, lv_color_hex(0x080808), 0);
     lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(screen, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(screen, touch, LV_EVENT_ALL, NULL);
     title = label(screen, 18, 28, 332);
     status = label(screen, 18, 58, 332);
     disc = lv_obj_create(screen);
-    lv_obj_set_size(disc, 264, 264);
-    lv_obj_set_pos(disc, 52, 83);
+    int diameter = sx(264) < sy(264) ? sx(264) : sy(264);
+    lv_obj_set_size(disc, diameter, diameter);
+    lv_obj_set_pos(disc, sx(184) - diameter / 2, sy(215) - diameter / 2);
     lv_obj_set_style_radius(disc, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(disc, lv_color_hex(0x182b3a), 0);
-    lv_obj_set_style_border_color(disc, lv_color_hex(0x61cbd0), 0);
+    lv_obj_set_style_bg_color(disc, lv_color_hex(0x161616), 0);
+    lv_obj_set_style_border_color(disc, lv_color_hex(0xe4e4e4), 0);
     lv_obj_remove_flag(disc, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     guides = label(screen, 65, 170, 238);
     list_scroll = lv_obj_create(screen);
-    lv_obj_set_size(list_scroll, 324, 242);
-    lv_obj_set_pos(list_scroll, 22, 92);
+    dimensions(list_scroll, 324, 242);
+    position(list_scroll, 22, 92);
     lv_obj_set_scroll_dir(list_scroll, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(list_scroll, LV_SCROLLBAR_MODE_AUTO);
-    lv_obj_set_style_bg_color(list_scroll, lv_color_hex(0x182b3a), 0);
+    lv_obj_set_style_bg_color(list_scroll, lv_color_hex(0x161616), 0);
     lv_obj_add_event_cb(list_scroll, list_interaction, LV_EVENT_ALL, NULL);
     list_text = label(list_scroll, 0, 0, 278);
     lv_label_set_long_mode(list_text, LV_LABEL_LONG_WRAP);
@@ -572,8 +610,8 @@ void app_main(void) {
     const uint32_t colors[] = {0xffa050, 0xff4646, 0x4678ff, 0x9646ff};
     for (int i = 0; i < 4; i++) {
         swatches[i] = lv_obj_create(screen);
-        lv_obj_set_size(swatches[i], 60, 40);
-        lv_obj_set_pos(swatches[i], 16 + 92 * i, 370);
+        dimensions(swatches[i], 60, 40);
+        position(swatches[i], 16 + 92 * i, 370);
         lv_obj_set_style_bg_color(swatches[i], lv_color_hex(colors[i]), 0);
         lv_obj_remove_flag(swatches[i], LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     }

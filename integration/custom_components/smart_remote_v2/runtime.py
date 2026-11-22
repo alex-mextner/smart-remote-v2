@@ -13,7 +13,7 @@ import hashlib
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .const import DOMAIN, CLUSTER_ID, PROFILES
-from .core import wire, gateway, scene
+from .core import wire, gateway, scene, plants
 from .core.queue import IntentQueue
 
 _LOGGER = logging.getLogger(__name__)
@@ -53,6 +53,7 @@ class Runtime:
         self.scene_lock = asyncio.Lock()
         self.persist_lock = asyncio.Lock()
         self.control_locks = {i: asyncio.Lock() for i in self.remotes}
+        self.send_checks = {}
         self.action_locks = defaultdict(asyncio.Lock)
         self.pending_values = gateway.PendingState()
         self.tasks = []
@@ -68,6 +69,9 @@ class Runtime:
         self.status_handles = {}
         self.closed = False
         self.pending_selection = {}
+        self.plant_views = {}
+        self.plant_locks = {i: asyncio.Lock() for i in self.remotes}
+        self.plant_jobs = {}
         self.background = set()
         self.host_reserved = {}
         self.host_epochs = {}
@@ -188,6 +192,14 @@ class Runtime:
             DOMAIN + "_diagnostic", {"ieee": ieee, "reason": reason}
         )
 
+    def select_local(self, ieee, slot):
+        if self.selected[ieee] != slot:
+            self.plant_views.pop(ieee, None)
+            job = self.plant_jobs.pop(ieee, None)
+            if job and not job.done():
+                job.cancel()
+        self.selected[ieee] = slot
+
     async def worker(self, i):
         q = self.queues[i]
         while True:
@@ -203,7 +215,7 @@ class Runtime:
                         p.scene_revision == self.scene.revision
                         and p.target_slot in self.bindings
                     ):
-                        self.selected[i] = p.target_slot
+                        self.select_local(i, p.target_slot)
                         if (
                             self.pending_selection.get(i, {}).get("slot")
                             == p.target_slot
@@ -248,7 +260,7 @@ class Runtime:
                         t.entity_id, actual, time.monotonic()
                     )
                     a = gateway.route(t, p.action, p.x, p.y, snapshot)
-                    self.selected[i] = p.target_slot
+                    self.select_local(i, p.target_slot)
                     if a is not None:
                         if a.event:
                             await self.event_action(i, t, a, p, received)
@@ -265,7 +277,7 @@ class Runtime:
                 if p.action not in (17, 20):
                     await self.ack(i, p, 0)
                 if p.action not in (17, 18, 19, 20) and not (
-                    t.profile == "plants" and p.action in (5, 16)
+                    t.profile == "plants" and p.action in (5, 16, 26)
                 ):
                     await self.send_state(i)
             except asyncio.CancelledError:
@@ -281,7 +293,8 @@ class Runtime:
                 q.task_done()
 
     async def control(
-        self, i, action, x=0, y=0, slot=None, *, session=None, revision=None
+        self, i, action, x=0, y=0, slot=None, *, session=None, revision=None,
+        guard=None, ttl_ms=5000, uptime_ms=0
     ):
         if i not in self.remotes:
             raise ValueError("unconfigured remote")
@@ -296,6 +309,7 @@ class Runtime:
             return (
                 self.gate.devices.get(i, {}).get("session") == session
                 and self.scene.revision == revision
+                and (guard is None or guard())
             )
 
         async with self.control_locks[i]:
@@ -316,16 +330,21 @@ class Runtime:
                     self.host_reserved[i] = min(0xFFFFFFFF, seq + 31)
                     try:
                         await self.storage.async_save(self.snapshot())
-                    except Exception:
+                    except BaseException:
                         self.host_reserved[i] = old
                         raise
                 self.host_seq[i] = seq
             if not current():
                 raise ValueError("control context changed")
             p = wire.Packet(
-                1, 3, session, seq, revision, target_slot, action, 0, x, y, 5000, 0
+                1, 3, session, seq, revision, target_slot, action, 0, x, y, ttl_ms, uptime_ms
             )
-            await self.send(i, 1, wire.encode(p))
+            check_key = (i, session, seq)
+            self.send_checks[check_key] = current
+            try:
+                await self.send(i, 1, wire.encode(p))
+            finally:
+                self.send_checks.pop(check_key, None)
             return seq
 
     async def send(self, i, command, payload):
@@ -345,6 +364,11 @@ class Runtime:
         if command not in cluster.server_commands:
             raise ValueError("custom ZHA quirk is not active")
         async with self.radio_locks[i], asyncio.timeout(3):
+            if command == 1:
+                packet = wire.decode(payload, "downlink")
+                check = self.send_checks.get((i, packet.session, packet.sequence)) if packet.kind == 3 else None
+                if check is not None and not check():
+                    raise ValueError("control context changed before radio send")
             await cluster.command(
                 command, payload, manufacturer=None, expect_reply=False
             )
@@ -403,17 +427,24 @@ class Runtime:
     async def event_action(self, i, t, a, p, received):
         if a.event == "plant_info":
             readings = self.plants(t)
-            text = (
-                "\n".join(f"{r['label']}: {r['summary']}" for r in readings)
-                or "No mapped nearby plants"
-            )
-            await self.send_plants(i, t, readings)
+            text = plants.summary_text(readings)
+            # Speech contains the complete nearby group and is not gated by the
+            # bounded display transport, a lost fragment, or a long group list.
             self.hass.bus.async_fire(
                 DOMAIN + "_plant_info", {"ieee": i, "plants": readings, "text": text}
             )
+            self.schedule_plants(i, t, readings)
             service = self.config.get("plant_info_service")
             if service:
-                await self.configured_service(service, {"message": text})
+                async def speech():
+                    try:
+                        await self.configured_service(service, {"message": text})
+                    except Exception:
+                        self.diagnostic(i, "plant_speech_failed")
+
+                self.spawn(speech())
+        elif a.event == "plant_page":
+            self.schedule_plants(i, t, None, delta=a.data["delta"])
         elif a.event == "pointer":
             endpoint = self.config.get("pointer_endpoints", {}).get(a.data["endpoint"])
             if not endpoint:
@@ -501,30 +532,56 @@ class Runtime:
             )
         return result
 
-    async def send_plants(self, i, t, readings):
-        session = self.gate.devices[i]["session"]
-        revision = self.scene.revision
-        text = (
-            "\n".join(f"{r['label']}: {r['summary']}" for r in readings)
-            or "No mapped nearby plants"
-        )
-        serial = await self.control(
-            i,
-            24,
-            len(readings),
-            sum(r["stale"] for r in readings),
-            slot=t.slot,
-            session=session,
-            revision=revision,
-        )
-        frames = wire.text_frames(session, revision, t.slot, serial, text)
-        for payload in frames:
-            if (
+    def schedule_plants(self, i, t, readings, *, delta=0):
+        """Text is lower priority than physical keys; keep only the latest job."""
+        context = (self.gate.devices[i]["session"], self.scene.revision, t.slot)
+        previous = self.plant_jobs.get(i)
+        if previous and not previous.done():
+            previous.cancel()
+
+        async def deliver():
+            try:
+                await self.send_plants(i, t, readings, delta=delta, context=context)
+            except Exception:
+                self.diagnostic(i, "plant_display_failed")
+
+        self.plant_jobs[i] = self.spawn(deliver())
+
+    async def send_plants(self, i, t, readings, *, delta=0, context=None):
+        # Capture context before waiting: an old task must never be re-tagged as
+        # a new boot/selection. Serial snapshots are transmitted without overlap.
+        context = context or (self.gate.devices[i]["session"], self.scene.revision, t.slot)
+        session, revision, _ = context
+
+        def current():
+            return not (
                 self.gate.devices.get(i, {}).get("session") != session
                 or self.scene.revision != revision
-            ):
+                or self.selected[i] != t.slot
+            )
+
+        async with self.plant_locks[i]:
+            if not current():
                 raise ValueError("plant snapshot context changed")
-            await self.send(i, 4, payload)
+            view = self.plant_views.get(i)
+            if view is None or view["context"] != context:
+                view = {"context": context, "index": 0}
+                readings = self.plants(t) if readings is None else readings
+            if readings is not None:
+                view = dict(view, pages=plants.pages(readings), readings=readings)
+            index = max(0, min(len(view["pages"]) - 1, view["index"] + delta))
+            view = dict(view, index=index)
+            self.plant_views[i] = view
+            serial = await self.control(
+                i, 24, len(view["readings"]),
+                sum(r["stale"] for r in view["readings"]), slot=t.slot,
+                session=session, revision=revision,
+            )
+            frames = wire.text_frames(session, revision, t.slot, serial, view["pages"][index])
+            for payload in frames:
+                if not current():
+                    raise ValueError("plant snapshot context changed")
+                await self.send(i, 4, payload)
 
     async def send_state(self, i):
         t = self.bindings[self.selected[i]]
@@ -566,7 +623,7 @@ class Runtime:
                 "dry": 5,
             }.get(state, 0)
         elif t.profile == "plants":
-            await self.send_plants(i, t, self.plants(t))
+            self.schedule_plants(i, t, self.plants(t))
             return
         elif t.profile == "vacuum":
             x = number(a.get("battery_level"))
@@ -657,9 +714,12 @@ class Runtime:
         position = self.positions.get(i)
         if (
             not pose
+            or pose["quality"] == 0
+            or not pose.get("orientation_epoch")
             or time.monotonic() - pose["received"] > 1
             or not position
             or position[3] < time.monotonic()
+            or position[2] > .25
         ):
             raise ValueError("fresh pose and independent position required")
         t = self.bindings.get(slot)
@@ -670,11 +730,40 @@ class Runtime:
             raise ValueError("known XYZ target required")
         target = self.scene.transform(m["position_m"], m["frame_id"], position[1])
         source = scene.mv(scene.rotation(pose["quaternion"]), (0, 1, 0))
-        q = scene.align_quaternion(source, scene.sub(target, position[0]))
+        # Gravity already fixes tilt in the handset. One known target supplies
+        # yaw, not a full 3D rotation. Reject incompatible pitch rather than
+        # rotating the gravity vertical to force a one-ray fit.
+        root = self.scene.root_frame_id
+        up = scene.sub(self.scene.transform((0, 0, 1), root, position[1]),
+                       self.scene.transform((0, 0, 0), root, position[1]))
+        if math.hypot(*scene.sub(up, (0, 0, 1))) > 1e-6:
+            raise ValueError("heading calibration requires a Z-up position frame")
+        if position[1] != root or m["frame_id"] != root:
+            raise ValueError("automatic pointing requires the common root Z-up frame")
+        direction = scene.sub(target, position[0])
+        length = math.hypot(*direction)
+        if length < .1:
+            raise ValueError("calibration target is too close")
+        horizontal_distance = math.hypot(*direction[:2])
+        geometry_error = position[2] + m["accuracy_m"]
+        calibration_accuracy = math.degrees(math.asin(min(1., geometry_error/max(horizontal_distance, 1e-9))))
+        if calibration_accuracy > 3:
+            raise ValueError("calibration geometry is too uncertain")
+        direction = tuple(v/length for v in direction)
+        if min(math.hypot(*source[:2]), math.hypot(*direction[:2])) < .15:
+            raise ValueError("near-vertical target cannot calibrate yaw")
+        pitch_error = abs(math.asin(max(-1, min(1, source[2])))
+                          - math.asin(max(-1, min(1, direction[2]))))
+        if pitch_error > math.radians(6):
+            raise ValueError("calibration pitch disagrees with measured target")
+        yaw = math.atan2(direction[1], direction[0])-math.atan2(source[1], source[0])
+        q = (math.cos(yaw/2), 0., 0., math.sin(yaw/2))
         self.calibrations[i] = {
             "q": q,
             "session": pose["session"],
+            "orientation_epoch": pose["orientation_epoch"],
             "frame_id": position[1],
+            "accuracy_deg": calibration_accuracy,
             "expires": time.monotonic() + 120,
         }
 
@@ -685,19 +774,35 @@ class Runtime:
         key = (i, session)
         if pose["sequence"] <= self.pose_sequence.get(key, -1):
             raise ValueError("old pose")
+        epoch = pose.get("orientation_epoch")
+        if type(epoch) is not int or not 1 <= epoch <= 0xFFFFFFFF:
+            raise ValueError("orientation epoch required")
+        previous = self.last_pose.get(i)
+        same_boot = previous and previous["session"] == session
+        if same_boot and epoch < previous["orientation_epoch"]:
+            raise ValueError("old orientation epoch")
+        epoch_changed = same_boot and epoch != previous["orientation_epoch"]
         self.pose_sequence[key] = pose["sequence"]
         pose["received"] = time.monotonic()
         self.last_pose[i] = pose
+        if pose["quality"] == 0 or epoch_changed:
+            self.calibrations.pop(i, None)
+            self.candidates.pop(i, None)
+            self.pending_selection.pop(i, None)
+            self.diagnostic(i, "orientation_continuity_lost")
+            return
         if not self.config.get("automatic_pointing", False):
             return
         position = self.positions.get(i)
         cal = self.calibrations.get(i)
         now = time.monotonic()
-        if not position or position[3] < now or position[2] > 0.25:
+        if (not position or position[3] < now or position[2] > 0.25
+                or position[1] != self.scene.root_frame_id):
             return
         if (
             not cal
             or cal["session"] != session
+            or cal.get("orientation_epoch") != epoch
             or cal["expires"] < now
             or cal["frame_id"] != position[1]
         ):
@@ -708,14 +813,16 @@ class Runtime:
         )
         slots = {t.object_id: t.slot for t in self.bindings.values()}
         found = sorted(
-            (r for r in found if r["id"] in slots), key=lambda r: r["angle_deg"]
+            (r for r in found if r["id"] in slots
+             and self.scene.objects[r["id"]]["metric"]["frame_id"] == position[1]),
+            key=lambda r: r["angle_deg"]
         )
         if not found:
             return
         best = found[0]
         uncertainty = math.degrees(
-            math.atan2(position[2] + best["accuracy_m"], max(best["distance_m"], 0.01))
-        )
+            math.asin(min(1., (position[2] + best["accuracy_m"])/max(best["distance_m"], .01)))
+        ) + cal.get("accuracy_deg", 0.)
         if uncertainty > 6 or (
             len(found) > 1
             and found[1]["angle_deg"] - best["angle_deg"] < max(3, 2 * uncertainty)
@@ -731,11 +838,40 @@ class Runtime:
         pending = self.pending_selection.get(i)
         if pending and pending["slot"] == slot and now - pending["sent"] < 0.5:
             return
-        self.pending_selection[i] = {"slot": slot, "sent": now}
-        self.spawn(self._select_remote(i, slot))
+        pending = {"slot": slot, "sent": now}
+        self.pending_selection[i] = pending
+        self.spawn(self._select_remote(i, slot, cal, pose, position, pending))
 
-    async def _select_remote(self, i, slot):
+    async def _select_remote(self, i, slot, calibration, pose, position, pending):
+        # Device uptime starts at acquisition, before host receipt. Basing this
+        # deadline on receipt therefore expires early by the uplink latency;
+        # it can never extend the captured independent position's lifetime.
+        deadline = min(position[3], calibration["expires"], pose["received"]+.1)
+        ttl_ms = math.floor((deadline-pose["received"])*1000)
+
+        def valid():
+            return (
+                ttl_ms > 0
+                and self.pending_selection.get(i) is pending
+                and self.calibrations.get(i) is calibration
+                and self.last_pose.get(i) is pose
+                and self.positions.get(i) is position
+                and deadline > time.monotonic()
+                and pose["quality"] > 0
+                and calibration["orientation_epoch"] == pose["orientation_epoch"]
+                and position[2] <= .25 and position[1] == calibration["frame_id"]
+            )
+
+        def signed16(value):
+            value &= 0xffff
+            return value if value < 0x8000 else value-0x10000
+
         try:
-            await self.control(i, 21, slot=slot)
+            epoch = pose["orientation_epoch"]
+            await self.control(i, 21, signed16(epoch), signed16(epoch >> 16), slot=slot,
+                               session=pose["session"], guard=valid, ttl_ms=ttl_ms,
+                               uptime_ms=pose["uptime_ms"])
         except Exception:
+            if self.pending_selection.get(i) is pending:
+                self.pending_selection.pop(i, None)
             self.diagnostic(i, "target_delivery_failed")

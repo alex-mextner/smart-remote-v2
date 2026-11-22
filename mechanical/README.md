@@ -1,86 +1,92 @@
-# Handset enclosure · revision A
+# Slim white handset · mechanical revision B
 
-The rounded handset measures **134 × 52 × 22 mm** across the rigid shells. Four TPU feet raise the underside by 0.8 mm. The clutch projects 0.46 mm from the left side. The 42 mm controls carrier, its mounting clearance and the wired side switch set the 52 mm width. Stacking the cell below the display keeps the length at 134 mm. A continuous glass window sits 0.65 mm below the face. The highest tactile key marks sit 0.45 mm below it.
+The rigid enclosure is **146 × 50 × 14.5 mm**; four flat TPU feet make the overall height **15.1 mm**. Compared with revision A, the body is 34% thinner, 2 mm narrower and 12 mm longer. A larger **2.06-inch touch AMOLED** occupies the upper bay. The clutch is on the **right**, just below the display, recessed 0.20 mm into a guarded opening. Four front keys carry raised **<, O, )))), ||** symbols; their highest points remain 0.50 mm below the face rim. These are modeled features in the STEP and print meshes.
 
-![Assembled handset front and back](drawings/assembled.png)
+![White revision B, actual CAD with illustrative screen](drawings/hero-white.png)
 
-![Nominal handset dimensions](drawings/dimensions.png)
+![Thickness comparison at equal scale](drawings/comparison.png)
 
-![Enclosure and component layers](drawings/exploded.png)
+The thin package uses three longitudinal bays: display, controls, then the protected cell. Two removable brass plates, 2 and 3 mm thick, provide mass without a tall block. The cell sits above a rigid insulating tray in its own bay. No battery or brass is stacked beneath the screen/radio module.
 
-## Files and build
+![Right thumb button detail](drawings/right-clutch.png)
 
-- [handset.step](handset.step) opens as a multi-solid assembly in millimetres. It includes the populated KiCad carrier, side switch, cell limit, metal insert, display stack, beeper and LRA as separately named reference solids.
-- [stl/](stl/) contains individual millimetre meshes already placed on the print bed. Print one of each named shell, saddle, control and foot, two translucent column light guides, plus the TPU compass-port plug for the base configuration. The two saddle bridges point toward the ends of the display. Each of the four foot files represents one identical foot. The edge marker, half-weight spacer and fit coupons are optional.
-- [enclosure.py](enclosure.py) contains all solid geometry. The origin is the enclosure center in plan at the rigid underside. +Y points to the display, +X to the right when facing it, +Z toward the user. The carrier coordinates and soldered-wire interface are in [interface.json](../hardware/interface.json).
-- [verify_exports.py](verify_exports.py) checks exported geometry and carrier registration. [validation.json](validation.json) records results. [drawings.py](drawings.py) renders orthographic views from the source solids.
+## Deliverables and rebuild
 
-Rebuild from this directory with Python, CadQuery 2.7, NumPy and Pillow. The drawing script also uses DejaVu Sans fonts.
+- [handset.step](handset.step): named solids for both shells, controls, optics, feet, carrier and component envelopes.
+- [stl/](stl/): individual print meshes on the bed; also four fit coupons and two optional ballast substitutes.
+- [ballast/](ballast/): two millimetre DXF cutting profiles and material/thickness notes.
+- [drawings/](drawings/): front/isometric hero, dimensions, comparison, exploded assembly, section and right-clutch detail.
+- [enclosure.py](enclosure.py): parametric CadQuery source. Origin at body center in plan and rigid underside; +X right, +Y nose, +Z face.
+- [validation.json](validation.json), [verify_exports.py](verify_exports.py): exported geometry, switch travel, optical clearance and carrier registration checks.
+- [interface.json](../hardware/interface.json): matching electrical/mechanical contract; [BOM](../hardware/bom.csv) and [budget workbook](../hardware/budget.xlsx).
+
+Use Python with CadQuery 2.7, NumPy, Pillow and DejaVu Sans fonts. From the repository root:
 
 ```sh
-python enclosure.py
-python verify_exports.py
-python compass_pod.py
-python drawings.py
+python mechanical/enclosure.py
+python mechanical/verify_exports.py
+python mechanical/compass_pod.py
+python mechanical/drawings.py
 ```
 
-## Dimensions and fit gates
+## What is known, and what still needs a sample
 
-The manufacturer's published dimension picture depicts the **enclosed** board. Its annotations give 37.60 × 45.20 × 15.00 mm externally and 28.70 × 34.94 mm across the visible display. The hardware package includes the [vector-artwork measurement](../hardware/validation/vendor-artwork.json) and its reproducible scaling method. The product rear photo locates the port, side switches, battery connector, speaker and antenna. Both the official SKU list and V1/V2 identification are in the overview. [Product documentation](https://docs.waveshare.com/ESP32-C6-Touch-AMOLED-1.8) · [Dimension raster](https://docs.waveshare.com/assets/images/ESP32-C6-Touch-AMOLED-1.8-size-567e74ffd49f34e5d3d0e9ef419fcb30.webp) · [Board photograph](https://www.waveshare.com/img/devkit/ESP32-C6-Touch-AMOLED-1.8/ESP32-C6-Touch-AMOLED-1.8-details-intro.jpg)
+The selected board is **Waveshare ESP32-C6-Touch-AMOLED-2.06, SKU 32769**, with a 410 × 502 panel. The manufacturer's drawing gives **42 × 50.8 × 13.6 mm for the supplied cased product**. The supplied case must be removed for this design. The official material does not provide a toleranced bare assembly STEP. We derived an approximately 37.2 × 45.25 mm envelope from the schematic placement artwork and the ESP32-C6 QFN pin pitch. This is a graphical estimate, not a measured fit. The rear stack, glass outline and connector registration are explicit provisional parameters. [Manufacturer documentation](https://docs.waveshare.com/ESP32-C6-Touch-AMOLED-2.06) · [Cased drawing](https://files.waveshare.com/wiki/ESP32-C6-Touch-AMOLED-2.06/Esp32-s3-touch-amoled-2_06_dimensions.pdf) · [Reproducible artwork estimate](../hardware/validation/vendor-artwork.json)
 
-| Item | Revision A design value | Before final printing |
+The 33.09 × 40.51 mm active-area design value corresponds to the manufacturer's 2.06-inch panel geometry; it provides about **33.7% more active area** than the former 28.70 × 34.94 mm panel. The mechanical glass is a larger rounded rectangle. The usable corners, panel rotation and actual glass offsets must be checked with an illuminated sample. [Manufacturer dimension image](https://docs.waveshare.com/assets/images/ESP32-C6-Touch-AMOLED-2.06-details-size-cbde9f8e81d6ec6f2da1e56499a05b15.webp)
+
+| Item | Revision B design value | Physical acceptance step |
 |---|---|---|
-| Bare module envelope | 33.04 × 40.64 mm PCB inferred from schematic artwork at the documented pad pitch, 8.5 mm assumed assembled thickness, board underside Z 17.7 mm | **Untoleranced estimate.** Measure the bare SKU 33305 PCB, glass, rear population and edge lands. Enter measured values and adjust saddles, rear keepout and glass registration. The STEP rear body is simplified. |
-| Glass and window | Glass assumption 35.8 × 42.8 mm, corner radius 5.5 mm. Rebate 36.4 × 43.4 mm, visible opening 30.0 × 36.3 mm. | Use a 1:1 active-area image and test all four corners. Check glass corner radius and offsets. Allow gasket clearance. Avoid pressing the flex cable or panel center. |
-| USB-C | Right-side opening 13 × 7 mm. Assumed connector center Y 32, Z 16. | Fit with the thickest intended plug and overmold. Check full insertion and end-stop against socket. USB and BOOT/PWR positions all require a sample. |
-| Service ports | Two Ø2.1 mm guided access holes in right flank, nominal Y 21.8 and 42.2, Z 16 | Verify with a blunt insulating probe before closing. Use the board's PWR switch to start from PMU-off. The four front keys use the expansion board. |
-| Display saddles | Separate removable bridges with 0.30 mm nominal gap to PCB underside. Four enclosure-owned M2 mount points. | Select thin nonconductive compressible pads at bare PCB lands. Watch tall parts, antenna, flex folds and USB; locally relieve bridge or move pads if needed. Keep display unstressed. |
-| Carrier | 42 × 42 × 1.6 mm, center (0, −16), underside Z 11.1. Mounts Ø2.2 at X ±17 and Y 0/−32. | Dry-fit the actual PCB. Trim underside leads to ≤1.5 mm and route wires flat. Header pins would exceed the wire-pad design. |
-| Front keys | 13.1 × 10.1 mm face inside 13.8 × 10.8 aperture. Stem-to-actuator gap 0.05 mm nominal. Flange rises 0.15 mm before its upper stop. | Print the key coupon and a key. Measure actual switch height, travel, cap freedom and first-layer expansion. File or tune stem length if preloaded. |
-| Side clutch | 6 × 6 × 4.3 mm wired switch in separate guide. Approx. 0.055 mm initial actuator clearance. | Load the plunger from inside and hand-cycle with the switch retained. Confirm all solder terminals clear the backstop, rails and carrier. |
-| Protected cell | Bay 32.4 × 44.4 mm internally, modeled protected pack limit 31.5 × 43 × 6.5 mm. Connector/lead egress at +Y. | Candidate Adafruit 1578, nominal 29 × 36 × 4.75 mm, 500 mAh. Include PCM, seams and lead exit in the measurement. Pack and plug must have suitable charging specifications and verified MX1.25 polarity. |
-| LRA and beeper | Motor Ø10.4 × 4.1 mm design envelope, seat ID 10.6. Beeper Ø9.9 × 5.3 mm envelope, seat ID 10.1. | Use C10-100 LRA and AI-1027-TWT-3V-R indicator or confirm both replacement envelopes. Leave the five downward sound vents open. |
-| Brass | 36.4 × 16.0 × 10.0 mm, R1 corners, fully deburred. Pocket 37.0 × 16.6 mm ID. | Use thin nonconductive side shims and two soft top pads, nominal 0.5 mm thick for the 0.4 mm top gap. Bring the seam together by hand and check for rattle. |
-| Feet | Four 7 × 17 × 1.45 mm rounded inserts in pockets 0.65 mm deep. | Print one foot and its coupon. Use a thin, uniform adhesive film and verify all four touch a flat plate. |
+| Bare module | PCB envelope 37.2 × 45.25 mm, bottom Z 10.3; assumed total assembly height 8.5 mm | Measure board, flex fold, rear parts and antenna keepout. Adjust `MOD_*`, `PCB_BOTTOM`, rear keepout and saddles before full printing. |
+| Glass | Assumed 40.0 × 48.8 × 1.2 mm, R10 corners; top Z 13.95 | Measure actual outline and offsets. The 0.55 mm face recess protects it on a flat surface. |
+| Bezel | Rebate 40.6 × 49.4 mm; visible opening 37.8 × 46.4 mm | Test illuminated corners and continuous touch travel in the display coupon. Preserve the factory touch cover; no extra full cover is required. |
+| USB-C and service holes | Right opening 12.5 × 6.3 mm, center Y 41, Z 9; two Ø2.1 service holes at Y 30.8/51.2 | Positions are assumptions. Check against the bare board and largest intended plug. Confirm BOOT/PWR function with an insulating probe. |
+| Display supports | Two removable saddles at Y 20/62, top Z 10.2; 0.10 mm nominal pad allowance below PCB | Only support inspected bare perimeter lands. Rework pads to clear components, antenna and flex. Never preload the panel. |
+| Carrier | Existing 42 × 42 × 1.6 mm PCB; center (0, −14), bottom Z 5.9 | Mount holes at X ±17, Y 2/−30. Trim solder tails to ≤1.5 mm, route wires flat, and omit all headers. |
+| Front keys | Face 13.1 × 10.1 in 13.8 × 10.8 opening; 0.05 mm initial actuator gap | Print one cap and the key coupon. Check switch height and print expansion. Model checks 0, 0.15 and 0.35 mm movement. |
+| Right clutch | Face 10.8 × 5.4 mm; outer X 24.8 versus side X 25; nominal actuator gap 0.05 mm | Press moves in −X. Check the wired 6 × 6 × 4.3 switch, solder clearance, retention and comfortable thumb reach. |
+| Cell | Rotated 500 mAh reference pack 29 × 36 × 4.75 mm; allowed envelope 38 × 31.5 × 6.5 mm, bottom Z 5.80 | Include pouch seams, PCM and lead exit. A 0.7 mm insulating tray lies below; the maximum envelope still has 0.60 mm to the roof. Do not squeeze or use the pouch as a structural support. |
+| LRA | Ø10.4 × 4.1 envelope centered (0, −15), bottom Z 1.65; Ø10.6 seat | Reference C10-100 is Ø10 × 3.7 mm. Its envelope ends 0.15 mm below the carrier. Verify solder tails and lead routing. |
+| Beeper | Ø9.9 × 5.3 envelope at (0, 11.5), Z 7.6 | Roof-mounted PUI AI-1027-TWT-3V-R faces the unobstructed downward sound path. Keep five vents open. |
+| Brass plates | Controls: 30 × 28 × 2 mm with Ø14 motor clearance; tail: 34 × 28 × 3 mm; R1 corners | Deburr all edges. Retain with thin nonconductive pads. Keep the motor clearance and the rigid cell barrier intact. |
+| Feet | Four 6 × 16 × 1.15 mm pieces; 0.55 mm pockets, 0.60 mm proud | Use a thin uniform adhesive film. All four must touch a flat plate without rocking. |
 
-The design keeps brass and both magnetic actuators away from the cell. The LRA and beeper sit below the controls carrier. The cell has 4.15 mm nominal vertical clearance to the simplified module rear envelope at the maximum modeled pack height. The actual rear stack, connector height, wire bends and cell manufacturer's expansion allowance determine the allowable pack. The optional 29 × 20 mm BMM150 breakout fits in a separately removable nose pod, with fixed orientation for pointing trials. See [compass pod](compass-pod.md). Verify its actual component heights, RF performance and magnetic field error with the fully assembled remote.
+![Dimensions](drawings/dimensions.png)
 
-## Key lighting
+![Actual longitudinal cutaway](drawings/section.png)
 
-D1 (green) at (−9, +1) and D2 (amber) at (+9, +1) each feed a dedicated printed guide. The source side begins at Z 14.20, approximately 0.405 mm above the top of the fitted 0805 package. The Ø2.45 mm face tips finish at Z 21.60, recessed 0.40 mm in Ø2.8 mm apertures above the key columns. Each guide also follows the inner edge of both translucent keycaps in its column. The rails finish at Z 18.45, leaving 0.25 mm to the cap flange at the modeled 0.35 mm press. The center stems stay clear. D1 and D2 can be driven independently; current handset firmware switches them together after activity.
+## Printing and fasteners
 
-Dry-fit the optics before bonding. Check that the rails stay above the carrier and never touch any moving cap. In a dark room, illuminate each channel separately on the bench and inspect both rows and the two face dots. Tune surface frosting and cap pigment using the real LEDs. The geometry establishes an unobstructed route and locator windows; uniform illumination and legend contrast depend on the filament and print and have not been measured. Natural filament and adhesive are drawn from the existing case/adhesive allowances.
+White PLA is the baseline for shells and saddles; warm-white translucent PLA can make the keycaps readable under their light guides. Start with a 0.4 mm nozzle, 0.16–0.20 mm layers, four perimeters and five top/bottom layers. Adjust material and shrinkage using the coupons. Fine key symbols benefit from a smaller nozzle or finer layers. The exported upper shell is face down; inspect slicer support around USB tunnels, guide bosses and key apertures. Print the lower shell base down; inspect the shallow underside pockets and screw seats.
 
-## Printing and hardware
+The captive caps export stem down and need removable support beneath their flanges. The clutch exports on its broad face. Clear PLA light guides export tip down; use a brim and removable support beneath the branches. Clean the pickup and face tips, and lightly frost the surfaces facing the caps. The four feet and three removable nose plugs use approximately 95A TPU. The optional transparent edge mark is 1.1 × 3.3 × 0.25 mm and sits outside the active area, below the protective face rim. Test touch and adhesive compatibility before fitting it.
 
-| Part | Suggested starting settings |
-|---|---|
-| Shells, saddles and keycaps | PLA baseline, PETG optional after checking shrinkage. Use translucent natural PLA for keycaps. 0.4 mm nozzle, 0.16–0.20 mm layers, 4 perimeters, 5 top/bottom layers, 25–35% infill. Adjust flow and shrinkage to the fit coupons. Use finer layers or 0.25 mm nozzle for crisp key symbols. |
-| Lower shell | Base down. Add removable supports only at foot pockets if the slicer bridges poorly. Check the counterbores after slicing. |
-| Upper shell | Face down as exported. Use a smooth, clean plate for the rim. Inspect support preview at USB/service tunnels and hollow bosses, and prevent support from bonding inside the pilot holes. |
-| Keycaps and clutch | Caps export stem down, clutch on its broad outer face. Use build-plate supports under cap/flange shoulders. Remove support and burrs from sliding surfaces. |
-| Column light guides | Natural clear/translucent PLA, solid infill, 0.12–0.16 mm layers. Print the two supplied guides face-tip down with a brim and removable supports beneath the branching rails. Clean and polish the pickup and face tips. Keep the two key-facing rail surfaces lightly frosted to extract light. |
-| TPU feet | 95A TPU, 0.16–0.20 mm layers, 3 perimeters, near-solid fill. Flat adhesive face can be lightly cleaned after printing. |
-| Optional marker | Clear TPU or a hand-cut transparent silicone mark. Finished 1.4 × 4 × 0.3 mm. Test adhesion, optics and touch on a scrap before attaching at the window edge. |
+Use **5 × M2×8 case screws, 4 × M2×4 carrier screws and 4 × M2×3 saddle screws**. These lengths are under-head measurements. Case heads must fit Ø4.3 mm seats and be no taller than 1.6 mm. The three ordinary seats are at Z 1.15; two nose seats are at Z 1.75. Screw tips therefore reach Z 9.15/9.75, below the upper blind-pilot end Z 11.29. The lowest head remains above the −0.60 mm TPU support plane. These are plastic pilot joints; the coupon offers 1.6, 1.7 and 1.8 mm pilots. Test the actual material/screw and tighten only until seated.
 
-Use **5 × M2×14** low pan-head enclosure screws, **4 × M2×6** for the carrier and **4 × M2×4** for the saddles. Screw lengths are measured under the head. Stainless or nonmagnetic brass fasteners are appropriate after thread-fit testing. Use heads ≤4.3 mm diameter on the enclosure. Case head seating plane is Z 1.4 mm (Z 1.75 mm at the two nose screws without the optional pod), the M2×14 tip reaches Z 15.4–15.75, and the upper pilot ends at Z 17.59. The carrier screw tip stops 1.2 mm short of its pilot end. The saddle uses 2.2 mm of thread engagement in its isolated boss. These joints use pilot holes in plastic. The pilot coupon offers 1.6, 1.7 and 1.8 mm left to right; test the intended screw/material before choosing the final pilot. Tighten by hand and stop as soon as the parts seat.
+## Mass and feel
 
-### Weight options
+The two modeled plates add **35.90 g of brass** at an assumed 8.5 g/cm³. Either can be removed and replaced by the supplied matching print spacer. A preliminary assembled range is **90–115 g**, based on modeled plastic volume, an assumed print fill fraction and 25–40 g for electronics, cell, screws and wiring. This is a planning range, not a weighed prototype. Start without ballast, assess reach and balance, then add the plates. Increasing mass must not reduce cell clearance or introduce metal into the antenna region.
 
-At 8.5 g/cm³ the modeled full brass insert adds **49 g**. A 5 mm insert plus the printed half-height spacer adds roughly 25 g brass and up to 3.7 g plastic. Start with the empty pocket to assess one-hand reach, then add fixed mass as desired. For PLA at 1.24 g/cm³ or optional PETG at 1.27 g/cm³, the modeled rigid material is approximately 53–55 g at full density; slicer walls/infill reduce actual use. At an assumed 0.8–1.0 solid fraction, approximately 0.8 g TPU and 25–40 g total for electronics, pack, hardware and wiring, **roughly 118–144 g assembled with full brass** is plausible. Weigh the assembled handset to replace these assumptions.
+## Lighting and continuous touch
 
-## Assembly and bench checks
+Carrier LEDs are at (−9, 3) and (9, 3). Each light guide begins at Z 9.0, approximately 0.405 mm above its LED. Its face tip ends at Z 14.0. A branch runs below both caps in that column and remains 0.35 mm clear at the modeled full 0.35 mm press. The firmware can control the two channels. Printed optical efficiency and cap pigmentation still need a dark-room test; geometry alone does not establish uniform illumination.
 
-1. **Fit coupons first.** Print the display, key, foot and optional pilot coupons. Test the actual glass/board and cable in the display coupon with both saddles. Record board/glass XY offsets, stack heights, USB face location, PWR/BOOT centers and antenna keepout. Turn an all-white screen on and touch each extreme before committing to a full shell.
-2. **Dry fit.** Remove stringing and support. Dry assemble both empty shells and five screws. Check for seam closure and tongue registration. Verify that screw heads clear the support plane and the cap icons and glass clear a flat plate when face down. Keep the cell out during this check.
-3. **Prepare the upper.** Place the optional marker with minimal optically compatible adhesive outside the lit area. Seat the module behind the bezel; use small pads only on confirmed bare perimeter lands. Position the saddles behind the PCB with their connecting bars facing away from the display center. Secure with M2×4. Tighten only enough for secure PCB retention, with no visible panel distortion. Check USB and service access again.
-4. **Fit controls.** Insert both light guides from inside. Their upper flange bears against the inner roof and each small mid-span tab contacts the land between key rows. Bond those two stationary contact surfaces using the optically compatible adhesive already budgeted. Keep adhesive off the LED pickup, rail faces, window bore and key travel. Insert caps from inside with Back/Power at Y −8 and Voice/Play-Pause at Y −24. Install the captive side plunger, then the wired side switch against the narrow rear backstop. Secure the switch with polyimide tape bridging the plastic guides, keeping the button face and plungers free. The side cap moves in +X. Check every switch with a continuity meter before power.
-5. **Prepare the lower.** Bond the LRA flat at (9, −21) with the manufacturer's adhesive arrangement; strain-relieve leads at the exit. Mount the beeper face down at (−8, −19) with a thin annular pad around its sound aperture. Route and insulate the beeper terminals. Keep bends flat below the carrier. Deburr the ballast and shim it in its tail compartment, or leave it empty. Fit the four feet with a thin compatible adhesive.
-6. **Fit electronics and cell.** Attach the carrier to the four posts. Dress soldered wires away from switches and screws. Insulate the module rear and any exposed conductors as needed. Fit the protected 1S pack to its tray with a removable battery-rated pull-tab strip, route its lead through the +Y opening and confirm board/cell polarity independently before plugging in. Fasteners and ballast have separate paths. Use the removable lower shell for battery service.
-7. **Close and test.** Orient the upper face down so caps stay captive. Mate the lower assembly and plug harnesses with slack outside the pinch line. Seat the locating tabs and close the seam by hand before inserting screws. Tighten gradually. Check no resting switch closures, all key travel/release, USB-C cable retention, acoustic output, haptic response, stability, touch edges, RF link with the user's hand, and charging temperature against the cell/PMU limits. Compare performance with and without ballast, especially if using a magnetometer.
+The display retains its continuous capacitive surface for circles, swipes and tap zones. An optional small edge marker provides a tactile reference. Large raised overlays or engraved replacement covers require separate optical/touch testing; the baseline uses the factory touch stack.
 
-For service, unplug USB, power down, open the five underside screws and support the two shell halves while disconnecting the cell by its connector. Keep tools outside the pouch envelope. A changed cell, motor, speaker, compass, plug or board revision requires another fit check.
+## Assembly sequence
+
+1. Print the display, key, foot and pilot coupons. Measure the actual bare module after careful removal of its supplied case. Record glass, rear-stack, USB, service-button and antenna positions. Light the screen and test its perimeter in the coupon before printing full shells.
+2. Dry-fit both shells and all five screws with the cell absent. Check seam closure, captive key travel, guide movement, screw heads and flat feet. The top rim must protect both glass and icons against a flat surface.
+3. Fit the module and perimeter pads to the upper shell. Fasten the two saddles with M2×3. Place their crossbars away from the screen center. Keep the FPC and glass unstressed. Recheck USB access and service holes.
+4. Insert the two light guides from inside. Bond only stationary locator surfaces, away from cap travel and optical pickup. Install Back/Power at Y −6 and Voice/Play-Pause at Y −22. Fit the right plunger, then retain its wired switch in the guides with nonconductive tape, clear of the moving actuator. Check all switches with a continuity meter.
+5. Install the controls plate and LRA into the lower shell; the plate's motor clearance must stay clear. Fit the tail plate beneath the rigid cell tray. Add nonconductive retention pads. Mount the beeper to its upper-shell seat facing the free sound path. Keep wires away from posts, optics and moving caps.
+6. Attach the populated carrier with M2×4 and wire the updated host harness. Trim and insulate protrusions. Verify the pack adapter polarity independently at both ends. Set and verify the charger limits, then fit the protected cell with a removable battery-rated strip. Lead exit is toward +Y; its slack must not cross the shell seam.
+7. Close by hand without using screws to compress parts. Tighten gradually, then check every resting/released switch, touch edges, USB fit, radio with a hand around the case, finder sound, haptic effects and charging temperature. Compare with and without ballast. Record actual mass and current before claiming runtime.
+
+![Assembly layers](drawings/exploded.png)
+
+The optional [rigid compass pod](compass-pod.md) is a removable calibration fixture. It makes the overall length 175.8 mm and is excluded from the compact product renders. Magnetic correction is optional; heading accuracy must be demonstrated in the assembled environment.
 
 ## Verification boundary
 
-The CAD build checks single valid solids, exports STEP and STL, and evaluates pairwise static solid intersections with a 0.001 mm³ threshold. The separate verifier reimports the STEP, checks every oriented STL for paired consistently wound manifold edges and positive signed volume, compares carrier datums with the hardware contract, and exercises each modeled plunger at rest, 0.15 mm and 0.35 mm travel against the shell. PCB solder menisci, flexible cables, optional compass, adhesive behavior, optical performance, actual button forces, fastener strength, RF and thermal behavior require a sample. No physical print or bench measurement has been made.
+The scripts check single valid solids, STEP reimport, closed consistently wound STL meshes, carrier datums, all static solid intersections above 0.001 mm³, key/clutch travel and light-guide clearance. Flexible leads, solder menisci, adhesive compression, manufacturing tolerances, switch force, RF, acoustic performance and charging temperature remain physical tests. **No sample has been printed, assembled, charged or measured for this revision.**

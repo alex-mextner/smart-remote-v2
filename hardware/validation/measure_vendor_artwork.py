@@ -1,7 +1,7 @@
-"""Infer approximate bare-board dimensions from the Waveshare vector artwork.
+"""Infer the 2.06-inch board envelope from manufacturer vector artwork.
 
 Usage: python measure_vendor_artwork.py downloaded-schematic.pdf
-Requires PyMuPDF. All derived dimensions are approximate (no fit tolerances).
+Requires PyMuPDF. The result is graphical, not a manufacturing dimension.
 """
 import hashlib
 import json
@@ -12,36 +12,38 @@ from statistics import linear_regression
 import fitz
 
 source = Path(sys.argv[1])
-expected = "6bc07ff8bd40298e20f60a6f4f99550f5215f85457504c78bbfb16a348f6b56d"
+expected = '481511b71da88f57e097de727e7db5f46e5e10e5b25108cb43129fdb127b0b72'
 if hashlib.sha256(source.read_bytes()).hexdigest() != expected:
-    raise SystemExit("Different drawing revision: inspect its scale and layer colors first.")
-document = fitz.open(source)
-page = document[1]
-words = {word[4]: word for word in page.get_text("words")}
-pad_order = [16, 18, 9, 1, 8, 7, 5, 6, 4, 3, 2]
-pads = [words[f"PATP{number}01"] for number in pad_order]
-scale_fit = linear_regression([i * 1.5 for i in range(11)], [(w[0]+w[2])/2 for w in pads])
-scale = scale_fit.slope
-outline = fitz.Rect()
-hole_centers = set()
+    raise SystemExit('Different drawing revision: inspect scale and layer colors first.')
+page = fitz.open(source)[1]
+words = {w[4]: w for w in page.get_text('words')}
+pads = [words[f'PAU20{i}'] for i in range(1, 11)]
+# U2 is ESP32-C6, QFN-40. Ten consecutive pads lie on a 0.4 mm pitch.
+fit = linear_regression([i * .4 for i in range(10)], [(w[0]+w[2])/2 for w in pads])
+scale = abs(fit.slope)
+rectangles = []
 for drawing in page.get_drawings():
-    color = drawing["color"]
-    if color is None or abs(color[0] - 0.502) > 0.001:
-        continue
-    rect = drawing["rect"]
-    if color[1] == 0:
-        outline |= rect
-    elif rect.width > 29 and rect.height > 29:
-        hole_centers.add((round((rect.x0+rect.x1)/2, 3), round((rect.y0+rect.y1)/2, 3)))
-xs, ys = zip(*hole_centers)
+    color = drawing['color']
+    if color and abs(color[0]-.502)<.001 and color[1]==0:
+        rectangles.append(drawing['rect'])
+# Include horizontal/vertical zero-area line bounds; Rect union would drop them.
+outline = fitz.Rect(min(r.x0 for r in rectangles), min(r.y0 for r in rectangles),
+                    max(r.x1 for r in rectangles), max(r.y1 for r in rectangles))
 result = {
-    "source": "https://files.waveshare.com/wiki/ESP32-C6-Touch-AMOLED-1.8/ESP32-C6-Touch-AMOLED-1.8-Schematic.pdf",
-    "sha256": expected,
-    "page": 2,
-    "scale_basis": "least-squares regression of eleven Altium pad-center tag positions on nominal 1.5 mm pitch",
-    "points_per_mm": round(scale, 5),
-    "bare_pcb_outline_xy_mm_approx": [round(outline.width/scale, 2), round(outline.height/scale, 2)],
-    "hole_pitch_xy_mm_approx": [round((max(xs)-min(xs))/scale, 2), round((max(ys)-min(ys))/scale, 2)],
-    "limits": "Vector centerline bounding box; graphical, not toleranced. No glass, port, thickness, or component-height measurements."
+    'source': 'https://raw.githubusercontent.com/waveshareteam/ESP32-C6-Touch-AMOLED-2.06/main/Schematic/ESP32-C6-Touch-AMOLED-2.06-Schematic-V1.0.pdf',
+    'sha256': expected,
+    'page': 2,
+    'scale_basis': 'Least-squares regression of ten ESP32-C6 QFN-40 pad centers at 0.4 mm pitch.',
+    'pitch_source': 'https://www.espressif.com/sites/default/files/documentation/esp32-c6_datasheet_en.pdf',
+    'points_per_mm': round(scale,5),
+    'graphical_outline_bounds_pdf_points': [round(v,4) for v in outline],
+    'bare_pcb_outline_xy_mm_approx': [round(outline.width/scale,2), round(outline.height/scale,2)],
+    'cad_envelope_xy_mm': [37.2,45.25],
+    'limits': 'Untoleranced centerline bounding box includes USB-edge artwork. No glass, connector registration, stack-height or physical measurements.',
+    'vendor_cased_envelope_mm': [42,50.8,13.6],
+    'vendor_cased_source': 'https://files.waveshare.com/wiki/ESP32-C6-Touch-AMOLED-2.06/Esp32-s3-touch-amoled-2_06_dimensions.pdf',
+    'active_area_design_mm': [33.09,40.51],
+    'active_area_source': 'https://docs.waveshare.com/assets/images/ESP32-C6-Touch-AMOLED-2.06-details-size-cbde9f8e81d6ec6f2da1e56499a05b15.webp',
+    'physical_sample_measured': False
 }
-print(json.dumps(result, indent=2))
+print(json.dumps(result,indent=2))

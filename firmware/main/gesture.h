@@ -27,7 +27,8 @@ enum action {
     FIND,
     FIND_STOP,
     STATE,
-    SYNC
+    SYNC,
+    TEXT_PAGE
 };
 typedef struct {
     uint16_t slot;

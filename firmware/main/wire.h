@@ -37,7 +37,7 @@ static inline void encode(uint8_t *p, const packet_t *f) {
 }
 static inline bool decode(packet_t *f, const uint8_t *p, size_t n) {
     if (n != 28 || p[0] != 1 || p[1] < 1 || p[1] > 4 || !u32(p + 2) || (!u32(p + 6) && p[1] != 4) ||
-        (p[17] & ~1) || !p[16] || p[16] > 25 || !u16(p + 22) || u16(p + 22) > 10000)
+        (p[17] & ~1) || !p[16] || p[16] > 26 || !u16(p + 22) || u16(p + 22) > 10000)
         return false;
     *f = (packet_t){p[1],       u32(p + 2), u32(p + 6),           u32(p + 10),          u16(p + 14),
                     p[16],      p[17],      (int16_t)u16(p + 18), (int16_t)u16(p + 20), u16(p + 22),

@@ -1,16 +1,35 @@
 {
-  "source": "https://files.waveshare.com/wiki/ESP32-C6-Touch-AMOLED-1.8/ESP32-C6-Touch-AMOLED-1.8-Schematic.pdf",
-  "sha256": "6bc07ff8bd40298e20f60a6f4f99550f5215f85457504c78bbfb16a348f6b56d",
+  "source": "https://raw.githubusercontent.com/waveshareteam/ESP32-C6-Touch-AMOLED-2.06/main/Schematic/ESP32-C6-Touch-AMOLED-2.06-Schematic-V1.0.pdf",
+  "sha256": "481511b71da88f57e097de727e7db5f46e5e10e5b25108cb43129fdb127b0b72",
   "page": 2,
-  "scale_basis": "least-squares regression of eleven Altium pad-center tag positions on nominal 1.5 mm pitch",
-  "points_per_mm": 14.37273,
+  "scale_basis": "Least-squares regression of ten ESP32-C6 QFN-40 pad centers at 0.4 mm pitch.",
+  "pitch_source": "https://www.espressif.com/sites/default/files/documentation/esp32-c6_datasheet_en.pdf",
+  "points_per_mm": 12.49999,
+  "graphical_outline_bounds_pdf_points": [
+    190.396,
+    14.1052,
+    654.937,
+    579.1834
+  ],
   "bare_pcb_outline_xy_mm_approx": [
-    33.04,
-    40.64
+    37.16,
+    45.21
   ],
-  "hole_pitch_xy_mm_approx": [
-    24.02,
-    36.02
+  "cad_envelope_xy_mm": [
+    37.2,
+    45.25
   ],
-  "limits": "Vector centerline bounding box; graphical, not toleranced. No glass, port, thickness, or component-height measurements."
+  "limits": "Untoleranced centerline bounding box includes USB-edge artwork. No glass, connector registration, stack-height or physical measurements.",
+  "vendor_cased_envelope_mm": [
+    42,
+    50.8,
+    13.6
+  ],
+  "vendor_cased_source": "https://files.waveshare.com/wiki/ESP32-C6-Touch-AMOLED-2.06/Esp32-s3-touch-amoled-2_06_dimensions.pdf",
+  "active_area_design_mm": [
+    33.09,
+    40.51
+  ],
+  "active_area_source": "https://docs.waveshare.com/assets/images/ESP32-C6-Touch-AMOLED-2.06-details-size-cbde9f8e81d6ec6f2da1e56499a05b15.webp",
+  "physical_sample_measured": false
 }

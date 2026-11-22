@@ -14,7 +14,7 @@ def git(*args):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--version", default="0.1.0-alpha.1")
+    parser.add_argument("--version", default="0.2.0-alpha.1")
     parser.add_argument("--output", type=Path, default=ROOT.parent / "deliverables")
     args = parser.parse_args()
     if subprocess.call(["git", "diff", "--quiet", "HEAD"], cwd=ROOT):

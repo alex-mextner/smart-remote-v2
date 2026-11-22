@@ -1,5 +1,7 @@
 .work/
 build/
+build-*/
+sdkconfig-*
 .venv/
 __pycache__/
 *.pyc

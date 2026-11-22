@@ -1,5 +1,5 @@
 {
-  "revision": "A",
+  "revision": "B (carrier PCB A retained)",
   "coordinates": "mm; enclosure XY center; +Y toward display; +X right in front view; +Z toward user",
   "carrier": {
     "size_mm": [
@@ -9,73 +9,78 @@
     ],
     "center_xy_mm": [
       0,
-      -16
+      -14
     ],
-    "bottom_z_mm": 11.1,
+    "bottom_z_mm": 5.9,
     "mount_diameter_mm": 2.2,
     "mount_xy_mm": [
       [
         -17,
-        0
-      ],
-      [
-        17,
-        0
+        2
       ],
       [
         -17,
-        -32
+        -30
       ],
       [
         17,
-        -32
+        2
+      ],
+      [
+        17,
+        -30
       ]
     ],
     "switch_height_above_top_mm": 4.3,
     "switch_xy_mm": {
       "back": [
         -10,
-        -8
+        -6
       ],
       "power": [
         10,
-        -8
+        -6
       ],
       "voice": [
         -10,
-        -24
+        -22
       ],
       "play": [
         10,
-        -24
+        -22
       ]
     },
-    "side_switch": "wired independent retained 6x6 switch"
+    "side_switch": "wired independent 6x6x4.3 switch on RIGHT flank"
   },
   "display_module": {
     "vendor": "Waveshare",
-    "sku": 33305,
-    "revision": "V1 and V2 same expansion pads, different display/touch controllers",
+    "sku": 32769,
+    "revision": "ESP32-C6-Touch-AMOLED-2.06 schematic V1.0",
     "bare_size_mm": null,
-    "drawing_note": "Published dimensions raster downloaded from overview depicts enclosed SKU. Bare board and component height require independent STEP or sample.",
+    "drawing_note": "Vendor cased envelope 42 × 50.8 × 13.6 mm. Bare PCB inferred from 0.4 mm QFN pad pitch; glass, rear height and port positions remain physical fit gates.",
     "battery": "Manufacturer J1 pin 1 = VBAT1 (+), pin 2 = GND, shell 0 GND; 1.25 mm 2-pin. Selected Adafruit 1578 ships JST-PH 2.0 mm and needs polarity-verified precrimped adapter. 100 mA bring-up charge target, 4.20 V termination.",
-    "expansion_pad_pitch_mm": 1.5,
+    "expansion_pad_pitch_mm": null,
     "artwork_dimensions": {
-      "source": "https://files.waveshare.com/wiki/ESP32-C6-Touch-AMOLED-1.8/ESP32-C6-Touch-AMOLED-1.8-Schematic.pdf",
-      "sha256": "6bc07ff8bd40298e20f60a6f4f99550f5215f85457504c78bbfb16a348f6b56d",
+      "source": "https://raw.githubusercontent.com/waveshareteam/ESP32-C6-Touch-AMOLED-2.06/main/Schematic/ESP32-C6-Touch-AMOLED-2.06-Schematic-V1.0.pdf",
+      "sha256": "481511b71da88f57e097de727e7db5f46e5e10e5b25108cb43129fdb127b0b72",
       "page": 2,
-      "scale_basis": "least-squares regression of eleven Altium pad-center tag positions on nominal 1.5 mm pitch",
-      "points_per_mm": 14.37273,
+      "scale_basis": "ESP32-C6 QFN-40 pad pitch 0.4 mm; placement artwork approximately 12.5 PDF points/mm.",
       "bare_pcb_outline_xy_mm_approx": [
-        33.04,
-        40.64
+        37.2,
+        45.25
       ],
-      "hole_pitch_xy_mm_approx": [
-        24.02,
-        36.02
-      ],
-      "limits": "Vector centerline bounding box; graphical, not toleranced. No glass, port, thickness, or component-height measurements."
-    }
+      "limits": "Untoleranced envelope including USB-edge artwork. Not measured hardware."
+    },
+    "active_area_mm": [
+      33.09,
+      40.51
+    ],
+    "display_resolution_px": [
+      410,
+      502
+    ],
+    "power_initialization": "VCI/VDDIO use VCC3V3. ALDO2 drives DSI_PWR_EN through R10 (10 kΩ). Before BSP display initialization, explicitly set ALDO2 to 3.3 V and enable it, then verify readback. Do not depend on retained PMU state or alter unrelated rails.",
+    "expansion_pad_note": "Individual rear solder pads, no header fitted. Artwork suggests roughly 2 mm adjacent spacing; verify the actual board, not the prior 1.8-inch pitch."
   },
   "host_harness": {
     "J1": [
@@ -86,11 +91,11 @@
       "KEY_INT_N"
     ],
     "board_pads": {
-      "3V3": "TP4 / DCDC1 VCC3V3",
-      "GND": "TP3",
-      "SDA": "TP8 GPIO8",
-      "SCL": "TP7 GPIO7",
-      "KEY_INT_N": "No host connection. Test only. U0RXD/GPIO17 also carries QMI_INT2."
+      "3V3": "TP1 / VCC3V3 DCDC1",
+      "GND": "TP2 / GND",
+      "SDA": "TP6 / ESP32_SDA GPIO8",
+      "SCL": "TP5 / ESP32_SCL GPIO7",
+      "KEY_INT_N": "No host connection. Diagnostic only; GPIO16/17 assigned QMI IRQ."
     }
   },
   "i2c": {
@@ -118,7 +123,7 @@
     "BMM150": {
       "address": 19,
       "optional": true,
-      "verify": "Waveshare 29x20 mm breakout defaults to 0x13; Bosch chip allows 0x10\u20130x13 via straps."
+      "verify": "Waveshare 29x20 mm breakout defaults to 0x13; Bosch chip allows 0x10–0x13 via straps."
     }
   },
   "sleep": "Poll expander. Use timer wake in light sleep; dedicated board PWR for PMU off. No external GPIO wake fitted.",
@@ -144,13 +149,12 @@
     "J1_to_J5": "bare through-hole solder pads; no headers fitted"
   },
   "onboard_i2c_hex": {
-    "TCA9554": "20",
     "AXP2101": "34",
     "QMI8658A": "6B",
     "PCF85063A": "51",
     "ES8311": "18",
-    "Touch_V1": "38",
-    "Touch_V2": "15"
+    "ES7210": "40",
+    "Touch_FT3168": "38"
   },
   "auxiliary": {
     "battery": {
@@ -179,5 +183,27 @@
         20
       ]
     }
+  },
+  "enclosure": {
+    "revision": "B",
+    "body_mm": [
+      50,
+      146,
+      14.5
+    ],
+    "with_feet_mm": 15.1,
+    "right_clutch_recess_mm": 0.2,
+    "battery_center_xy_mm": [
+      0,
+      -52.5
+    ],
+    "battery_bottom_z_mm": 5.8,
+    "battery_max_envelope_mm": [
+      38,
+      31.5,
+      6.5
+    ],
+    "screws": "5 × M2×8 case, 4 × M2×4 carrier, 4 × M2×3 saddles; case head diameter ≤4.3 mm and height ≤1.6 mm.",
+    "fit_sample_required": true
   }
 }

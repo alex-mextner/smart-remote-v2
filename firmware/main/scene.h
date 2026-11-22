@@ -112,28 +112,27 @@ static inline bool scene_part(staging_t *s, uint32_t session, const uint8_t *p, 
     return op == 3 && s->map.count == count && scene_crc(&s->map) == crc;
 }
 
-// Each wire entry is a fragment of one UTF-8 document. Joining inserts no separators.
-static inline void join_snapshot(char out[769], char fragments[16][49], uint8_t count) {
-    size_t offset = 0;
-    for (unsigned i = 0; i < count; i++) {
-        size_t n = strlen(fragments[i]);
-        memcpy(out + offset, fragments[i], n);
-        offset += n;
-    }
-    out[offset] = 0;
-}
 typedef struct {
     uint16_t slot;
     uint32_t revision;
+    uint32_t orientation_epoch, pose_uptime;
+    uint16_t ttl;
 } selection_request_t;
 static inline bool resolve_selection(selection_request_t *r, const scene_t *scene, bool busy,
-                                     uint8_t *index) {
-    if (!r->slot || busy)
+                                     uint32_t orientation_epoch, uint32_t now, uint8_t *index) {
+    if (!r->slot)
+        return false;
+    if (r->revision != scene->revision ||
+        (r->orientation_epoch &&
+         (r->orientation_epoch != orientation_epoch || !r->ttl || r->ttl > 100 ||
+          now - r->pose_uptime >= r->ttl))) {
+        r->slot = 0;
+        return false;
+    }
+    if (busy)
         return false;
     uint16_t slot = r->slot;
     r->slot = 0;
-    if (r->revision != scene->revision)
-        return false;
     for (uint8_t i = 0; i < scene->count; i++)
         if (scene->entries[i].target.slot == slot) {
             *index = i;

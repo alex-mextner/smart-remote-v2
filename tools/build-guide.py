@@ -21,6 +21,7 @@ from reportlab.platypus import (
     Preformatted,
 )
 from pypdf import PdfReader, PdfWriter
+from PIL import Image as PillowImage
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "smart-remote-build-guide.pdf"
@@ -202,7 +203,7 @@ def header(canvas, doc):
     canvas.setFont("GuideBold", 8)
     canvas.drawString(42, H - 29, "SMART REMOTE v2")
     canvas.setFont("Guide", 8)
-    canvas.drawRightString(W - 42, H - 29, "Revision A · 0.1.0-alpha.1")
+    canvas.drawRightString(W - 42, H - 29, "Revision B · 0.2.0-alpha.1")
     canvas.setStrokeColor(ACCENT)
     canvas.setLineWidth(0.7)
     canvas.line(42, H - 36, W - 42, H - 36)
@@ -215,6 +216,14 @@ def header(canvas, doc):
     canvas.restoreState()
 
 
+def drawing(name, max_height=600):
+    path = ROOT / "mechanical" / "drawings" / name
+    with PillowImage.open(path) as image:
+        width, height = image.size
+    scale = min(WIDTH/width, max_height/height)
+    return Image(str(path), width=width*scale, height=height*scale)
+
+
 def main():
     stage = ROOT / ".work" / "guide-content.pdf"
     stage.parent.mkdir(exist_ok=True)
@@ -223,17 +232,13 @@ def main():
         para("Пульт для всей комнаты", "h1"),
         para("Сборочный комплект / 22 ноября 2026", "h2"),
         para("ESP32-C6 · Touch AMOLED · Zigbee / ZHA · Home Assistant"),
-        Image(
-            str(ROOT / "mechanical/drawings/assembled.png"),
-            width=WIDTH,
-            height=WIDTH * 2 / 3,
-        ),
+        drawing("hero-white.png", 335),
         Spacer(1, 14),
         para(
-            "134 × 52 × 22 мм. PLA + TPU. Утопленные кнопки, два световода, боковая кнопка, LiPo и USB-C. Прошивка, разводка и CAD подготовлены; финальная посадка и поведение требуют первого экземпляра."
+            "146 × 50 × 14,5 мм, с ножками 15,1 мм. Белый PLA + TPU. Увеличенный touch AMOLED, рельефные утопленные кнопки, правая боковая клавиша, LiPo и USB-C. Прошивка, разводка и CAD подготовлены; финальная посадка и поведение требуют первого экземпляра."
         ),
         para(
-            "Базовый бюджет: 11 221 RSD. С опциональным компасом: 12 111 RSD. Доставка, импорт и работа задаются отдельно в смете."
+            "Базовый бюджет: 11 321 RSD. С опциональным компасом: 12 211 RSD. Доставка, импорт и работа задаются отдельно в смете."
         ),
         para(
             "Содержимое: сборка и приёмка, установка HA, API общей сцены, результаты проверок. В конце — оригинальные электрическая и монтажная схемы. Полный BOM, STEP/STL, исходники и образы находятся в комплекте репозитория."
@@ -246,34 +251,37 @@ def main():
         "integration/README.md",
         "docs/scene-api.md",
         "docs/verification.md",
+        "docs/requirements-status.md",
     ):
-        flow.extend(md((ROOT / file).read_text()))
+        content = (ROOT / file).read_text()
+        if file == "docs/requirements-status.md":
+            # The same complete physical cycle is already in the assembly
+            # chapter; omit its duplicate after the status tables in this PDF.
+            content = content.split("\n## Первый физический цикл", 1)[0]
+        flow.extend(md(content))
         flow.append(PageBreak())
     flow.extend(
         [
             para("Габариты и состав", "h1"),
-            Image(
-                str(ROOT / "mechanical/drawings/dimensions.png"),
-                width=WIDTH,
-                height=WIDTH * 1040 / 1320,
-            ),
+            drawing("dimensions.png"),
             para(
                 "Номинальные размеры параметрической модели. Посадки bare-модуля уточняются по реальному экземпляру.",
                 "small",
             ),
             PageBreak(),
             para("Сборка корпуса", "h1"),
-            Image(
-                str(ROOT / "mechanical/drawings/exploded.png"),
-                width=WIDTH,
-                height=WIDTH * 1160 / 1450,
-            ),
+            drawing("exploded.png"),
             para(
                 "Подробная ориентация деталей, винты, клей и printable coupons: mechanical/README.md. Латунный груз отделён от аккумулятора.",
                 "small",
             ),
         ]
     )
+    for title, name in (("Белый корпус и сравнение", "comparison.png"),
+                        ("Правая боковая кнопка", "right-clutch.png"),
+                        ("Продольный разрез", "section.png")):
+        flow.extend([PageBreak(), para(title, "h1"), drawing(name),
+                     para("Геометрия фактической CAD-модели. Посадки и ощущения проверяются на физическом экземпляре.", "small")])
     doc = SimpleDocTemplate(
         str(stage),
         pagesize=A4,
@@ -294,7 +302,7 @@ def main():
         {
             "/Title": "Smart Remote v2 — сборка, интеграция и схемы",
             "/Author": "Smart Remote v2",
-            "/Subject": "Revision A engineering prototype",
+            "/Subject": "Revision B engineering prototype",
         }
     )
     with OUT.open("wb") as f:

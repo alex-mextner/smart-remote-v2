@@ -1,67 +1,95 @@
 {
-  "environment": {
-    "python": "3.14.10",
-    "os": "Linux",
-    "architecture": "x86_64",
-    "packages": {
-      "homeassistant": "2026.11.2",
-      "zigpy": "2.4.1",
-      "zha": "2.4.3",
-      "zha-quirks": "2.4.1",
-      "probatio": "0.13.0",
-      "aiohttp": "3.14.5",
-      "evdev": "1.9.3",
-      "androidtvremote2": "0.3.3",
-      "spatial-fusion": "0.1.0"
-    },
-    "spatial_fusion_git_revision": "48eb592bddfb1aeb4e139dea6bda51c14eedf4a5"
+  "version": "0.2.0-alpha.1",
+  "mechanical_revision": "B",
+  "carrier_revision": "A",
+  "date": "2026-11-22",
+  "physical_hardware_tested": false,
+  "python": {
+    "main": 87,
+    "adapters": 11,
+    "ftm": 4,
+    "total": 102,
+    "result": "pass",
+    "framework": "HA2026.11.2 / Python3.14.10"
   },
-  "runs": [
-    {
-      "command": "python -m unittest discover -s tests -v",
-      "passed": 43,
-      "skipped": 0
+  "javascript": {
+    "tests": 7,
+    "result": "pass",
+    "runtime": "Node24.22.3"
+  },
+  "C": {
+    "executables": 6,
+    "result": "pass"
+  },
+  "firmware": {
+    "normal": {
+      "compiled": true,
+      "BMM150": false,
+      "USB_IMU": false,
+      "USB_MAG": false,
+      "app": {
+        "bytes": 1165504,
+        "sha256": "09a3f776b6db9c9c3e47e6defde9d2c0108e3706b770edeb987ccff4389fd311"
+      },
+      "DIRAM_static_used": 225992,
+      "DIRAM_remaining_before_runtime_allocations": 226120
     },
-    {
-      "command": "python -m unittest discover -s tools/adapters/tests -v",
-      "passed": 6,
-      "skipped": 0
-    },
-    {
-      "command": "python -m unittest discover -s experiments/ftm-c6 -v",
-      "passed": 4,
-      "skipped": 0
+    "commissioning": {
+      "compiled": true,
+      "BMM150": true,
+      "USB_IMU": true,
+      "USB_MAG": true,
+      "app": {
+        "bytes": 1170560,
+        "sha256": "567b26cca8b1be502af8da253a263c50544f7659f64526fff54f72469c794542"
+      }
     }
-  ],
-  "total_passed": 53,
-  "source_sha256": {
-    ".github/workflows/verify.yml": "471e6a37070309f2903c0ed34e13f764472d5b1d069bac6ba3df1a276aa214cf",
-    "examples/scene.json": "3a7e5056d1270e4e1c89a82c75047328e6249d5a5a12fbb8e19eebc6a14d2657",
-    "experiments/ftm-c6/normalize.py": "7bb338596a0dc6ebce2d6be68da72e5e846d30271aec9495de67816b68d6810f",
-    "experiments/ftm-c6/reports.synthetic.jsonl": "204621352ecb2946b7f65dac44ec340f5a7207bbc81e556bc0d1973d1ad69bec",
-    "experiments/ftm-c6/survey.synthetic.json": "e4fdf6b7598c6f5bc422a093498c241c7ba7748b28921f7835a08d266b4e0618",
-    "experiments/ftm-c6/test_normalize.py": "0e370ef1bc55c1d899d7cbcf84846f692d1e0356457598c03fb76c6fd3c3bcba",
-    "integration/custom_components/smart_remote_v2/__init__.py": "7e31f4ba334b6386b1b7da90079f1bd89c9d1aa43ad889d3298683bc86c1f6c1",
-    "integration/custom_components/smart_remote_v2/config_flow.py": "e82bccba180c9b8af26159f6a0fb4dd1f8d57a1fea641fa9d5230533553fb5d0",
-    "integration/custom_components/smart_remote_v2/const.py": "9f15754712fedbd1c3ac8b230bf3345cfa1826e4452ac6dc18099a733f1c7c6c",
-    "integration/custom_components/smart_remote_v2/core/__init__.py": "04d08be64f8ba2defb55cab3a741ac145469da91e791759d1fe98169bc0e11ba",
-    "integration/custom_components/smart_remote_v2/core/gateway.py": "f2ad70810a2f78f496fa1e24d5c3b4974c1f8f0bbe079df575a7b2ee1300e31c",
-    "integration/custom_components/smart_remote_v2/core/queue.py": "9749bdc54ab2646280f24e2aa9f578ccd1ae1e8669f922f3dbb9c58ed32ebf48",
-    "integration/custom_components/smart_remote_v2/core/scene.py": "5a524c58ac917d6fdbbe96443b980d36f073312d6dd953f354a9389225544909",
-    "integration/custom_components/smart_remote_v2/core/wire.py": "322d5027649d7ac433a9ec81681d03e9d1a66ad172910c08028399548ce0794f",
-    "integration/custom_components/smart_remote_v2/durable.py": "78cd9ac03229d27dbf3fc00408dd6272d875b5170a9a3b49aaee329044727b8b",
-    "integration/custom_components/smart_remote_v2/runtime.py": "79c6a5a0f78b71c94108fa0a437ca38486f95636342b01cf0742625e7ca4e63b",
-    "integration/custom_components/smart_remote_v2/websocket.py": "a342e6f7876378a5d7a26260aea42356cda4d906e5252a99d8e6fe3c5378494c",
+  },
+  "validation_reports": {
+    "firmware/validation.json": "00cc4321b24c879dbb0bd5920062b30b42aa907e93daf49811351a3c9aa40c97",
+    "mechanical/validation.json": "be52a87a95ae2a940742cd87f86f91f395acc77a20d0305272751db774d081ec",
+    "mechanical/optional_compass/validation.json": "430798caea2feecd3b2aede1c8060ae5ded865d99135393c5ad14c412ede7661",
+    "hardware/validation/erc.txt": "b02fa35090a4eeae106825b6c99b4c68caf889e32a49e0b8ff364bd466903c74",
+    "hardware/validation/drc.txt": "8dcb88244b497b9b593a2216799c32d9d8187cebc902222191b6116d7f525aa7"
+  },
+  "source_inputs_sha256": {
     "integration/zha_quirks/smart_remote_v2.py": "22078ab2cf105fcfb2ca492eb564c9da87282cacef1d5965d85e763b5d21cac5",
-    "requirements-test.txt": "b3bfc029d3ea94f2785cfd9c4d644a2218329d4ec2d6bf6013d441b4a9108188",
-    "tests/test_core.py": "9b882b81c00d790abf0cc82326e54c3844c18a2b646cb4e36bb0321b6bc915c3",
-    "tests/test_runtime.py": "e68fd3f00e08aeae6a7a792eebaeb240a8ac4e5ac9008d345f2419ce0a22a4f5",
-    "tests/test_scene_contract.py": "c4d87f1b0ae9c6d1c32c2242cbf94e0ec70407e06234459b6a085beb370e9d12",
-    "tools/__init__.py": "1cf6e3ac1c51248438986b686d6809b8721eb9b99e35dba67e31c8f2cb26bae0",
-    "tools/adapters/common.py": "f2efe8f5857f2f4b657a2907f99010126d96cc03821edc68ece2825e68ca1720",
-    "tools/adapters/pointer.py": "8f76b5b98a163c82d2ead9bae9a9983647456b14141b04f254e5627bce408205",
+    "integration/custom_components/smart_remote_v2/strings.json": "46025ca0e6a7131d21534602d59d106b50ee49e81a59a4a9903b748847a4c422",
+    "integration/custom_components/smart_remote_v2/manifest.json": "33dde2696b833265c637d3883c6346abfe9f200d510aa742856f536991d315c7",
+    "integration/custom_components/smart_remote_v2/websocket.py": "b96eae73c4d7822cae506ccbb2cfb05b2bd6b2c805d61cf1d06f8d66d5e56d0b",
+    "integration/custom_components/smart_remote_v2/const.py": "9f15754712fedbd1c3ac8b230bf3345cfa1826e4452ac6dc18099a733f1c7c6c",
+    "integration/custom_components/smart_remote_v2/config_flow.py": "e82bccba180c9b8af26159f6a0fb4dd1f8d57a1fea641fa9d5230533553fb5d0",
+    "integration/custom_components/smart_remote_v2/__init__.py": "7e31f4ba334b6386b1b7da90079f1bd89c9d1aa43ad889d3298683bc86c1f6c1",
+    "integration/custom_components/smart_remote_v2/durable.py": "86129f7a458ff32e95eb2fac1df89025ea6c9183e890b55970ae14ebfae1b660",
+    "integration/custom_components/smart_remote_v2/runtime.py": "d88daeed260605499387503c5241d6a40491854c57bc5e5c046b293f897a1511",
+    "integration/custom_components/smart_remote_v2/core/gateway.py": "ecb438e8e55ab36b7d04cf4fbc0b7f4aac472767a1a04b00c0ac5fa95b0ee0d0",
+    "integration/custom_components/smart_remote_v2/core/__init__.py": "04d08be64f8ba2defb55cab3a741ac145469da91e791759d1fe98169bc0e11ba",
+    "integration/custom_components/smart_remote_v2/core/scene.py": "f436d567a12f3c41a0ce534fb5a096b297fd475058d0a9b2498a11a3032b2145",
+    "integration/custom_components/smart_remote_v2/core/queue.py": "9749bdc54ab2646280f24e2aa9f578ccd1ae1e8669f922f3dbb9c58ed32ebf48",
+    "integration/custom_components/smart_remote_v2/core/plants.py": "8665defb2f4bc442cd3de9bbbe79968e23b70d05c4eb0aa6173bd2d62e97cdea",
+    "integration/custom_components/smart_remote_v2/core/wire.py": "d38f6c70fbcb07e927c58f0329b6dfa0306836e87eb0172255e7ac6778086cac",
+    "clients/test-spatial-scene-client.mjs": "61d6f5a9c820afcd952106a28e12529eac730f5b386bb7904fac07626b8adcb6",
+    "clients/spatial-scene-client.mjs": "ff25b54439ff0bcdbb5902f0eeb45640121bbd3af66dd1ac8e277fb152cf26a8",
+    "tools/adapters/scrcpy_mouse.py": "13ab80561f53f8dfe658604398e193fcb5672de5a2ff3495d01013911a2740c3",
     "tools/adapters/requirements.txt": "d8927bf67694cf3520d738053c4a0882edb7ae00e4ba35ac8f272bfb35e41a86",
+    "tools/adapters/pointer.py": "0d54660b5ac7d6232836f6aeb79a0356bad79907bec367f40b768f1b326ff199",
+    "tools/adapters/common.py": "f2efe8f5857f2f4b657a2907f99010126d96cc03821edc68ece2825e68ca1720",
+    "tools/adapters/voice.py": "554a954e9af6ff0befba93c0fa5e6943b876a4d569249d897b18553c26819f58",
     "tools/adapters/tests/test_adapters.py": "2562db0abca7f24239e3c4e228873d74615bc54f7900423f289078d4e0b2dfa9",
-    "tools/adapters/voice.py": "554a954e9af6ff0befba93c0fa5e6943b876a4d569249d897b18553c26819f58"
+    "tools/adapters/tests/test_scrcpy_mouse.py": "dd2d35be6396187040b66b6769e49a04e58e6d47f73e990905cee4c0e5284053",
+    "tools/fusion_bridge/stream.py": "0bb3c4d1d4db6856b6d1c289dc9459b2d15aecc4b117a7417a9e163eae1c6a4d",
+    "tools/fusion_bridge/__init__.py": "fa9411975b61f16f6de0f19c0bb30ee0111f47e2e0c6723f5683507ec4069ccd",
+    "tools/fusion_bridge/requirements.txt": "6105d01f7d46857ef1264f16beddc4c1fbbf6b1665500981e02e80a5155237c1",
+    "tools/fusion_bridge/__main__.py": "1777db554bc43db882952f69b3231359701d004b4eaa8733dd19cf24969a48ad",
+    "tools/fusion_bridge/ha.py": "7454ef535fe31a7ba56225ba76f756baa2f477ebf7bd0c30c796151eaa87a9aa",
+    "tests/test_core.py": "89976f85e4c2adcb8d4568a5fd89957b5041a88f89761dbbe290974b004dd6dd",
+    "tests/test_fusion_cli.py": "e42f53d4d9039d4d189639fd2209f4d75e1442d0aa2e2a92fcdbc6f1029d5b67",
+    "tests/test_websocket_freshness.py": "5d9c588a5af73178dd2920a36e475342155cf7761a502e0f9014c46e18f717ab",
+    "tests/test_selection_guard.py": "224d29a0c3417e63c6c5b88c61e2889cbd8cd0a49c6c1e7bf5b20ee30a5ef394",
+    "tests/test_fusion_bridge.py": "bc47e61088c8050e08b986e7f807bb25b1906e1113ca16fdf185505163c9c29b",
+    "tests/test_runtime.py": "d66bfb29af720ea15208cd8ff8ca77158b80b96d3b97058711adf2d00207ddce",
+    "tests/test_scene_client.py": "70e97dcbb154c4524d12310878670c3013c09ab52f0a686e064f88d7c83845cb",
+    "tests/test_scene_contract.py": "c4d87f1b0ae9c6d1c32c2242cbf94e0ec70407e06234459b6a085beb370e9d12",
+    "tests/test_durable_cancellation.py": "913fd58bca4edbab5c517702b708eaacd9650c8239731afbff144baf0fb74c59"
   }
 }

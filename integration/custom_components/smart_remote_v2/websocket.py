@@ -1,6 +1,8 @@
 """Authenticated universal scene API, separate schematic and metric geometry."""
 
 import json
+import math
+import time
 import probatio as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import callback
@@ -91,17 +93,27 @@ def nearby(hass, connection, msg):
         vol.Required("frame_id"): str,
         vol.Required("accuracy_m"): vol.Coerce(float),
         vol.Optional("valid_for_s", default=2.0): vol.Coerce(float),
+        vol.Optional("expires_at_unix_ms"): int,
     }
 )
 @websocket_api.require_admin
 @callback
 def position(hass, connection, msg):
+    validity = msg["valid_for_s"]
+    if "expires_at_unix_ms" in msg:
+        expiry = msg["expires_at_unix_ms"]
+        if type(expiry) is not int or not 0 < expiry < 2**53:
+            raise ValueError("invalid position expiry")
+        remaining = expiry/1000-time.time()
+        if not math.isfinite(remaining) or not 0 < remaining <= 2.0:
+            raise ValueError("position expired or publisher clock is unsynchronized")
+        validity = min(validity, remaining)
     _runtime(hass).set_position(
         msg["ieee"],
         msg["position_m"],
         msg["frame_id"],
         msg["accuracy_m"],
-        msg["valid_for_s"],
+        validity,
     )
     connection.send_result(msg["id"])
 

@@ -9,3 +9,9 @@ hardware/fabrication/** linguist-generated=true
 firmware/main/remote_font.c -whitespace linguist-generated=true
 firmware/main/remote_font.LICENSE -whitespace linguist-vendored=true
 firmware/licenses/** -whitespace linguist-vendored=true
+
+# Preserve upstream formatting; CRLF in Bosch vendor sources is intentional.
+firmware/main/vendor/bmm150/*.c whitespace=cr-at-eol
+firmware/main/vendor/bmm150/*.h whitespace=cr-at-eol
+# The verbatim Apache license includes its original blank final line.
+tools/adapters/vendor/scrcpy-LICENSE whitespace=-blank-at-eof

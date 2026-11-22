@@ -3,13 +3,18 @@
 #include "driver/i2c_master.h"
 #include "esp_log.h"
 #include "wire.h"
+#include "magnetometer.h"
+#include "attitude.h"
 #include "nvs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_timer.h"
+#include <math.h>
+#include <string.h>
 
 static i2c_master_dev_handle_t imu, keys, haptic;
 static int output_cache = -1;
+static float gyro_bias[3];
 static i2c_master_dev_handle_t device(uint8_t address) {
     i2c_master_bus_handle_t bus = bsp_i2c_get_handle();
     i2c_device_config_t cfg = {
@@ -50,6 +55,12 @@ static bool configure_charge(void) {
     if (!masked(pmu, 0x18, 0x02, 0) || !masked(pmu, 0x61, 0x0f, 1) || !masked(pmu, 0x62, 0x1f, 4) ||
         !masked(pmu, 0x63, 0x1f, 0x11) || !masked(pmu, 0x64, 0x07, 3) ||
         !masked(pmu, 0x18, 0x02, ctrl)) {
+        masked(pmu, 0x18, 0x02, 0);
+        return false;
+    }
+    // 2.06 V1.0: VCI/VDDIO use VCC3V3; ALDO2 enables DSI_PWR_EN through R10.
+    // ALDO2 voltage=500mV+28*100mV, enable bit1. Preserve all other rails.
+    if (!masked(pmu, 0x93, 0x1f, 28) || !masked(pmu, 0x90, 0x02, 0x02)) {
         masked(pmu, 0x18, 0x02, 0);
         return false;
     }
@@ -108,6 +119,47 @@ static bool configure_haptic(bool commission) {
                  commission ? "completed" : "restored");
     return ok && wr(haptic, 1, 0x40);
 }
+static bool configure_gyro_bias(bool commission) {
+    nvs_handle_t handle;
+    if (nvs_open("remote_imu", NVS_READWRITE, &handle) != ESP_OK)
+        return false;
+    float candidate[3] = {0};
+    bool ok = false;
+    if (commission) {
+        esp_err_t e = nvs_erase_key(handle, "qmi_zero_v1");
+        ok = (e == ESP_OK || e == ESP_ERR_NVS_NOT_FOUND) && nvs_commit(handle) == ESP_OK;
+        gyro_calibration_t calibration = {0};
+        ESP_LOGI("board", "Gyro zero: release keys and leave the remote still for 4 seconds");
+        board_outputs(true, false);
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        for (unsigned i = 0; ok && i < 350 && calibration.count < 240; i++) {
+            float a[3], w[3];
+            int64_t timestamp;
+            int status = board_motion(a, w, &timestamp);
+            if (status < 0 || (status > 0 && !gyro_calibration_add(&calibration, a, w)))
+                ok = false;
+            board_outputs((i / 25) % 2, false);
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+        board_outputs(false, false);
+        ok = ok && gyro_calibration_finish(&calibration, candidate) &&
+             nvs_set_blob(handle, "qmi_zero_v1", candidate, sizeof(candidate)) == ESP_OK &&
+             nvs_commit(handle) == ESP_OK;
+    } else {
+        size_t n = sizeof(candidate);
+        ok = nvs_get_blob(handle, "qmi_zero_v1", candidate, &n) == ESP_OK && n == sizeof(candidate);
+    }
+    nvs_close(handle);
+    for (unsigned i = 0; i < 3; i++)
+        if (!isfinite(candidate[i]) || fabsf(candidate[i]) > 5)
+            ok = false;
+    if (ok) {
+        memcpy(gyro_bias, candidate, sizeof(gyro_bias));
+        ESP_LOGI("board", "Gyro zero %s: %.4f %.4f %.4f dps", commission ? "stored" : "restored",
+                 candidate[0], candidate[1], candidate[2]);
+    }
+    return ok;
+}
 void board_init(void) {
     ESP_ERROR_CHECK(bsp_i2c_init());
     pmu_checked = configure_charge();
@@ -119,15 +171,18 @@ void board_init(void) {
     imu = device(0x6b);
     uint8_t id = 0;
     if (!rd(imu, 0, &id, 1) || id != 0x05 || !wr(imu, 8, 0) || !wr(imu, 2, 0x40) ||
-        !wr(imu, 3, 0x16) || !wr(imu, 4, 0x56) || !wr(imu, 8, 3))
+        !wr(imu, 3, 0x16) || !wr(imu, 4, 0x56) || !wr(imu, 8, 0x83))
         imu = NULL;
     haptic = device(0x5a);
     uint8_t pressed = 0;
     bool commission = board_keys(&pressed) && pressed == 9;
+    if (!configure_gyro_bias(pressed == 3))
+        ESP_LOGW("board", "Gyro zero unavailable; commission while still with Back+Power at USB startup");
     if (!configure_haptic(commission)) {
         ESP_LOGW("board", "Haptics unavailable; check the fitted LRA and calibration");
         haptic_disable();
     }
+    magnetometer_init(bsp_i2c_get_handle());
 }
 bool board_keys(uint8_t *pressed) {
     uint8_t raw;
@@ -174,11 +229,26 @@ void board_service_haptic(uint32_t now) {
     }
     haptic_playing = false;
 }
-bool board_gyro(float xyz[3]) {
-    uint8_t raw[6];
-    if (!rd(imu, 0x3b, raw, sizeof(raw)))
-        return false;
-    for (int i = 0; i < 3; i++)
-        xyz[i] = (int16_t)u16(raw + 2 * i) / 64.f;
-    return true;
+int board_motion(float accel[3], float gyro[3], int64_t *sample_us) {
+    uint8_t raw[12];
+    // syncSmpl=1: reading STATUS0 freezes the output until the final gyro byte is read.
+    // Both vectors are one coherent sample; host time still has up to one ODR of age.
+    uint8_t status;
+    if (!rd(imu, 0x2e, &status, 1))
+        return -1;
+    int64_t started = esp_timer_get_time();
+    if (!rd(imu, 0x35, raw, sizeof(raw)))
+        return -1;
+    if ((status & 3) != 3)
+        return 0;
+    *sample_us = (started + esp_timer_get_time()) / 2;
+    for (int i = 0; i < 3; i++) {
+        accel[i] = (int16_t)u16(raw + 2 * i) / 8192.f;
+        gyro[i] = (int16_t)u16(raw + 6 + 2 * i) / 64.f;
+    }
+    return 1;
 }
+bool board_magnetic(float field[3], int64_t *sample_us) {
+    return magnetometer_read(field, sample_us);
+}
+void board_gyro_bias(float bias[3]) { memcpy(bias, gyro_bias, sizeof(gyro_bias)); }

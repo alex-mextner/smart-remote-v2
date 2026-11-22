@@ -42,10 +42,24 @@ class DurableState:
                     "state persistence faulted; repair storage and reload integration"
                 )
             try:
-                await self.hass.async_add_executor_job(self._write, payload)
+                pending = self.hass.async_add_executor_job(self._write, payload)
+                cancelled = None
+                # Cancelling an asyncio waiter cannot stop a filesystem write in
+                # an executor thread. Drain it under this lock before any newer
+                # snapshot can start; repeated task.cancel() must not unlock it.
+                while not pending.done():
+                    try:
+                        await asyncio.shield(pending)
+                    except asyncio.CancelledError as error:
+                        cancelled = error
+                if pending.cancelled():
+                    raise OSError("executor write completion is unknown; reload required")
+                pending.result()  # Surface late write/fsync errors even after cancellation.
             except Exception:
                 self.faulted = True
                 raise
+            if cancelled is not None:
+                raise cancelled
 
     def _write(self, payload):
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)

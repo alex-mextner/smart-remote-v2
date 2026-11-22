@@ -1,0 +1,25 @@
+menu "Smart Remote"
+    config REMOTE_BMM150
+        bool "Optional BMM150 at I2C 0x13 (commissioning data only)"
+        default n
+        help
+            Applies factory trim using Bosch SensorAPI. No magnetic yaw correction
+            is enabled: assembly hard/soft-iron calibration and a surveyed local
+            magnetic field are required first. The handset operates without it.
+    config REMOTE_MAG_DIAGNOSTICS
+        bool "Emit optional magnetic measurements to USB"
+        depends on REMOTE_BMM150
+        default n
+        help
+            Emits @mag JSONL at <=10 Hz in the BMM150 package frame, in microtesla.
+            This is commissioning data, not a spatial-fusion orientation event.
+    config REMOTE_IMU_DIAGNOSTICS
+        bool "Emit normalized IMU JSONL to USB console (commissioning only)"
+        default n
+        help
+            Emits @imu followed by a spatial-fusion v1 event at at most 50 Hz.
+            Uses sensor acquisition monotonic time and a fresh boot clock ID.
+            No network scanner is enabled. USB output affects scheduling and
+            power; leave off in normal handheld builds. Verify sensor axes and
+            explicitly align this boot clock before external sensor fusion.
+endmenu

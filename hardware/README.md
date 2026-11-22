@@ -1,52 +1,82 @@
-# Smart Remote carrier A
+# Carrier A · slim handset revision B
 
-[Wiring diagram](wiring.pdf) · [Electrical schematic](schematic.pdf) · [Assembly top view](assembly-top.svg) · [Populated STEP](carrier-assembled.step) · [Bill of materials](bom.csv) · [Enclosure and fit checks](../mechanical/README.md)
+[Host wiring](wiring.pdf) · [Schematic](schematic.pdf) · [Assembly view](assembly-top.svg) · [Populated carrier STEP](carrier-assembled.step) · [BOM](bom.csv) · [Budget workbook](budget.xlsx) · [Mechanical fit checks](../mechanical/README.md)
 
-Open `carrier.kicad_pro` with KiCad 9. The self-contained schematic, companion symbol library and routed two-layer PCB use standard KiCad footprints. The STEP contains the four fitted keys and all surface-mount parts. J1–J5 are bare plated-through wire pads with 2.54 mm spacing. Omit commercial pin headers. The four Ø2.2 mm carrier mounting holes are unplated. All components mount on the top. `fabrication/positions.csv` uses KiCad footprint origins, which differ from switch actuator centers. The case/harness interface uses millimetres and 7-bit I²C addresses in [interface.json](interface.json).
+Revision B uses **Waveshare ESP32-C6-Touch-AMOLED-2.06, SKU 32769**, with a larger 410 × 502 touch AMOLED. The existing 42 × 42 mm carrier PCB is unchanged; its enclosure placement and host harness have changed. The selected board has an ESP32-C6 for Zigbee, AXP2101 PMU, QMI8658 six-axis IMU and FT3168 touch. Board-specific display support is pinned in the firmware. [Manufacturer overview](https://docs.waveshare.com/ESP32-C6-Touch-AMOLED-2.06) · [Hardware description](https://github.com/waveshareteam/ESP32-C6-Touch-AMOLED-2.06/blob/main/docs/hardware.md)
+
+Open `carrier.kicad_pro` in KiCad 9. The self-contained schematic, companion library and routed two-layer PCB use standard KiCad footprints. The populated STEP includes four front keys and the surface-mount parts. J1–J5 are bare 2.54 mm plated-through wire pads; no headers fit the thin design. Four Ø2.2 mm carrier mounting holes are unplated. All components mount on top. `fabrication/positions.csv` uses footprint origins, which differ from actuator centers. The contract in [interface.json](interface.json) uses millimetres and 7-bit I²C addresses.
 
 ## Procurement and cost
 
-One prototype with the full brass weight and a PCB lot allowance totals **11,221 RSD**. The board seller listed one at 3,890 RSD including VAT. MikroPrinc listed the 6×6×4.3 mm switch as available at 18 RSD each, giving **3,980 RSD** in confirmed listed base prices. The remaining **7,241 RSD** consists of unquoted allowances. The optional Waveshare BMM150 adds 890 RSD, giving **12,111 RSD**. Its seller showed three on hand. Availability was read on 22 November 2026. Freight, import charges, optional tooling, commercial printing and assembly labor depend on fulfillment. The selected LRA, protected compact pack and exact ICs lack verified Serbian stock. The earlier 1,850 RSD breakout and 1,790 RSD 603450 cell are different physical parts. [Malina314 board](https://malina314.com/proizvod/esp32-c6-touch-amoled-1-8/) · [MikroPrinc 439](https://www.mikroprinc.com/sr/proizvod/mikro-taster-6x6mm-h43mm) · [Malina314 compass](https://malina314.com/proizvod/bmm150-3-axis/)
+The base prototype allowance is **11,321 RSD**, including both brass plates and one prototype PCB-lot allowance. The optional BMM150 adds **890 RSD**, giving **12,211 RSD** before delivery and other fulfillment costs. The spreadsheet retains editable prices, an optional-compass selector, delivery/fees and a separate current/runtime calculation.
 
-## Electrical interface and assembly
-
-1. Order or inspect the carrier as 42×42 mm, 1.6 mm FR-4, 2-layer, 1 oz copper. The two drill files are PTH and NPTH respectively. Use the outline file to define the finished board. Check the plotting preview before fabrication. `fabrication/gerbers/` contains the bare-board files, masks, paste, silk and job metadata.
-2. Solder the TI TCA9554PWR (TSSOP-16) and DRV2605LDGSR (VSSOP-10) first. Use the top assembly plot and pin-1 package marks. Solder the passives, Q1, D1–D3 and tactile switches. D1/D2 cathodes go to ground; D3 cathode stripe goes to 3V3. R7 holds Q1's gate low through reset. D3 provides the inductive clamp for the magnetic beeper. Test key common-leg pairs before soldering. Trim tails to 1.5 mm or less below the PCB. Insulate and strain-relieve flexible wires clear of solder joints and plungers.
-3. Disconnect battery and USB during wiring. The carrier needs four host wires from the 1.5 mm-pitch **solder pad row**. J1 on the carrier is distinct from the battery connector named J1 on the host. Connect the four nets shown in the wiring diagram. Leave J1-5 open for the oscilloscope. UART GPIO16/17 also carry QMI interrupts through populated zero-ohm resistors R4/R5. Leave those pads, USB data, 5V/VBUS, raw BAT, RTC backup and board speaker pads open. Do not add another charger.
-4. J2 goes to the normally-open side switch. J3 drives both LRA leads differentially. J4 optionally takes the Waveshare BMM150 in default I²C mode, powered at 3.3 V. J5 drives the active PUI beeper with positive lead to pin 1. Its drive signal is sustained DC during a beep. The compass breakout defaults to 0x13 and adds bus pull-ups. Keep it away from the LRA, magnetic beeper, screws and current loops, then calibrate in the assembled handset. Use an external prototype harness until an internal mounting location passes fit and magnetic checks.
-5. Fit only a protected 4.2 V-termination 1S pack. The reference 500 mAh Adafruit 1578 has a JST-PH 2.0 mm plug. The Waveshare uses a 1.25 mm two-contact battery connector. Verify the exact mating housing with the board or supplied harness. The raw schematic shows host battery J1 pin 1 positive, pin 2 ground. Verify unplugged adapter pin continuity to host ground and separately measure pack output polarity at the host end of the adapter. Never infer polarity from wire colors. Verify PMU charge current and end voltage on USB before attaching the pack. Initial charge target 100 mA at 4.20 V, within the selected pack's 500 mA maximum. Unverified firmware defaults can exceed a smaller pack's limit.
-
-## Bring-up, current and wake behavior
-
-| Stage | Procedure and expected result |
-|---|---|
-| Isolated carrier | Inspect bridge-prone U2 pins and supply-to-ground resistance. With host and actuators disconnected, use a current-limited 3.3 V bench supply at J1 and external 2.2–4.7 kΩ SDA/SCL pulls for a test master. Probe 0x27 and 0x5A. Remove bench power and temporary pulls before joining the host. |
-| Host bus | The host's R29/R30 already pull SDA/SCL to DCDC1 3.3 V through 2.2 kΩ. Start at 100 kHz with short wires. Scope rise time at the farthest device with optional compass attached. Onboard TCA9554 is 0x20, PMU 0x34, QMI 0x6B, RTC 0x51 and ES8311 0x18. Touch uses 0x38 on V1 or 0x15 on V2. |
-| Controls | On external 0x27 write output latch reg 1 = 0 before direction reg 3 = 0x1F. Keep input polarity reg 2 = 0. Idle low five input bits are 11111. Pressing Back, Power, Voice, Play or Side clears bits 0–4 respectively. P5 toggles buzzer, P6/P7 toggle diagnostic LEDs. Use masked writes, debounce and bounded output timers. |
-| LRA | C10-100 nominal 175 Hz, 2.0 Vrms, 90 mA rated-current maximum. Use the TI LRA mode, set rated/overdrive registers for the exact motor, clamp conservatively, then calibrate after rigid mounting. Begin at reduced drive; scope *differentially* across both outputs. A grounded probe clip on a motor terminal can short the H bridge. Return the driver to standby between effects. |
-| Sleep and finder | Poll keys or use timer wake in light sleep. No GPIO deep-sleep wake from the carrier is routed. Front Power is an action key; the native PWR button restarts from PMU-off. A powered-off radio cannot receive finder requests. Measure receive latency at the chosen Zigbee poll interval. |
-| Combined load | Scope J1-1 at the carrier and VBAT at host under display + Zigbee TX + haptics + beeper. Record minimum voltage, peak battery/rail current, charging temperature and resets at low and full battery. Test no backfeeding when USB is removed. Check acoustics and motor behavior inside the case. |
-
-| 3.3 V rail planning item | Allocation | Derivation |
+| Basis | Amount | Evidence |
 |---|---:|---|
-| Haptic branch | 120 mA | Bench allowance for motor/driver transients; actuator rating is coil RMS, not rail input current. |
-| Beeper branch | 40 mA | PUI rates 30 mA maximum at 3.0 V; capture actual at 3.3 V. |
-| Expander, key pulls, LEDs and optional module | 10 mA | Two 1 kΩ series resistors; five 47 kΩ external key pulls, TCA internal pulls, bus and module allowance. |
-| Carrier simultaneous | 170 mA | Engineering allocation, not a measured consumption. |
-| Host incl. display and radio | 300 mA | Provisional instrument range for active operation; characterize radio peaks and every active PMU rail separately. |
-| System screening envelope | 470 mA at equivalent 3.3 V | About 0.46 A at 3.7 V assuming 90% conversion, or 0.54 A at 3.2 V. Actual branches use different rails. Verify pack/PCM discharge rating before exercising the worst case. |
+| Selected 2.06-inch board | 3,990 RSD | Malina314 indexed seller page retrieved 22 November 2026, including VAT; it listed two. This is not a live stock guarantee. |
+| Five 6 × 6 × 4.3 mm switches | 90 RSD | MikroPrinc listing, 18 RSD each; no numeric stock. |
+| Other base parts and fabrication | 7,241 RSD | Engineering allowances; exact landed prices and Serbian stock unconfirmed. |
+| Base total | **11,321 RSD** | Sum of those three rows. |
+| Optional BMM150 | 890 RSD | Prior Malina314 listing, three listed; recheck before ordering. |
 
-The AXP2101 DCDC1 silicon rating is 2 A; permissible current at the Waveshare pad has no published guarantee. Keep the host and carrier on the same switched rail. Include radio/display peaks and wiring drop in validation. For a nominal 500 mAh pack, 80% usable capacity gives 4 h at a measured average 100 mA or 40 h at 10 mA. These illustrate the arithmetic only. Measure a realistic cycle, including idle polling, to estimate handset runtime.
+[Malina314 2.06 board](https://malina314.com/proizvod/esp32-c6-touch-amoled-2-06/) · [MikroPrinc switch](https://www.mikroprinc.com/sr/proizvod/mikro-taster-6x6mm-h43mm) · [Malina314 compass](https://malina314.com/proizvod/bmm150-3-axis/)
 
-## Evidence and mechanical limits
+Reconfirm all seller prices and stock before purchasing. Shipping, import charges, tools, commercial printing and assembly labor are excluded. The selected compact protected pack, precise LRA and exact IC packages do not yet have verified Serbian stock. A DRV2605 breakout or a thicker local cell is not a drop-in substitute for the PCB footprint or enclosure.
 
-KiCad 9.0.2 ERC reports zero errors/warnings. PCB DRC including schematic parity reports zero violations, unconnected pads or footprint mismatches. Logs are in `validation/`. CAD checks do not establish fit, RF performance, local inventory, charging safety or haptic tuning on a physical unit. Regenerate reports with the commands below.
+## Updated host harness
+
+The manufacturer schematic identifies these pads on the **2.06-inch board**. Do not use the former 1.8-inch pad map. Carrier J1 is separate from the host battery connector also called J1. [2.06 schematic V1.0](https://raw.githubusercontent.com/waveshareteam/ESP32-C6-Touch-AMOLED-2.06/main/Schematic/ESP32-C6-Touch-AMOLED-2.06-Schematic-V1.0.pdf)
+
+| Carrier | Host pad | Signal |
+|---|---|---|
+| J1-1 | TP1 | VCC3V3 / DCDC1 |
+| J1-2 | TP2 | Ground |
+| J1-3 | TP6 | SDA / GPIO8 |
+| J1-4 | TP5 | SCL / GPIO7 |
+| J1-5 | Leave open | Expander interrupt diagnostic pad |
+
+The host's UART GPIO16/17 also serve QMI interrupt functions. Do not repurpose those pads without checking the populated circuit. GPIO10 is the touch-reset signal. Leave USB data, raw battery, VBUS and unused pads open. The front Power key is a software action; use the board's native PMU power control to restart a fully powered-off unit. The shared-bus approach polls the carrier; no external GPIO wake wire is fitted.
+
+## Electrical assembly and bring-up
+
+1. Inspect the 42 × 42 × 1.6 mm, two-layer, 1 oz FR-4 carrier fabrication preview. `fabrication/gerbers/` contains outline, copper, mask, paste, silk and job metadata; the separate drill files distinguish plated and nonplated holes.
+2. Solder TCA9554PWR **non-A** in TSSOP-16 and DRV2605LDGSR in VSSOP-10, then passives, Q1, LEDs, clamp diode and keys. Check pin-1 marks and the switch's common legs. D1/D2 cathodes face ground; D3's cathode faces 3V3. R7 holds Q1 off during reset. Trim underside tails to ≤1.5 mm. Insulate and strain-relieve all wires.
+3. With host and actuators disconnected, bring up the carrier on a current-limited 3.3 V supply, with temporary test-master bus pull-ups. Check addresses **0x27** and **0x5A**. Remove temporary power/pull-ups before joining the host. Start the shared bus at 100 kHz with short wires; scope the farthest rise time and check the total parallel pull-up load.
+4. On the external expander, write output latch register 1 = 0 before direction register 3 = 0x1F. Polarity register 2 remains 0. Idle inputs read low five bits 11111; Back, Power, Voice, Play and Side clear bits 0–4. P5 drives the beeper; P6/P7 drive the LED channels. Use masked writes and bounded outputs.
+5. J2 connects to the normally-open right clutch. J3 connects differentially to the LRA. J4 optionally takes BMM150 at 3.3 V, normally **0x13**, with its additional pull-ups. J5 supplies the active beeper: pin 1 positive, pin 2 switched negative. A beep uses sustained DC through Q1, not an audio waveform.
+6. Use the AXP2101 charger already on the host. Fit only a protected 1S pack with 4.20 V termination. The 500 mAh reference Adafruit 1578 has a JST-PH 2.0 mm plug; the host uses a 1.25 mm connector. Verify the exact mating series and adapter continuity. Host battery J1 pin 1 is positive, pin 2 ground. Independently measure pack polarity at the adapter's host end. Configure and verify the initial **100 mA / 4.20 V** charging target before attaching the cell.
+
+### Display power sequencing
+
+Panel VCI/VDDIO are connected to **VCC3V3**. **ALDO2 drives DSI_PWR_EN through R10, 10 kΩ**. Firmware must explicitly enable ALDO2 at 3.3 V and verify register readback before BSP display initialization. Do not depend on the PMU's previous retained state or change unrelated rails. This follows the actual 2.06 schematic and the firmware bring-up work; it is still untested on hardware.
+
+The expected onboard addresses are AXP2101 **0x34**, QMI8658 **0x6B**, PCF85063A **0x51**, ES8311 **0x18**, ES7210 **0x40** and FT3168 **0x38**. The expansion TCA at 0x27 and DRV at 0x5A share that bus. Confirm the exact board revision before applying an incompatible pin or address map. [Board hardware description](https://github.com/waveshareteam/ESP32-C6-Touch-AMOLED-2.06/blob/main/docs/hardware.md)
+
+### Haptic and power characterization
+
+The C10-100 reference LRA is nominally 175 Hz and 2.0 Vrms. Configure TI's LRA mode and rated/overdrive limits for the actual actuator, then calibrate after rigid mounting. Start at reduced drive and measure differentially across its outputs. Do not attach a grounded probe clip to one H-bridge motor terminal. Return the driver to standby between effects. [C10-100 datasheet](https://www.precisionmicrodrives.com/datasheets/C10-100%20-%20datasheet-006.pdf) · [DRV2605L datasheet](https://www.ti.com/lit/ds/symlink/drv2605l.pdf)
+
+| Planning allocation | Current | Meaning |
+|---|---:|---|
+| Haptic branch | 120 mA | Allowance for motor/driver transients; coil RMS rating is not input-rail current. |
+| Beeper branch | 40 mA | Allowance; PUI rates 30 mA maximum at 3.0 V. Measure at the actual rail. |
+| Expander, pulls, LEDs, optional module | 10 mA | Preliminary simultaneous allowance. |
+| Carrier simultaneous | 170 mA | Engineering budget, not a measurement. |
+| Host, screen and radio | 300 mA | Preliminary instrument-range allowance. Characterize peaks and rails separately. |
+| Combined equivalent 3.3 V screening envelope | 470 mA | Approximately 0.46 A at 3.7 V or 0.54 A at 3.2 V, assuming 90% conversion. Verify pack/PCM discharge capability. |
+
+Scope carrier 3V3 and host VBAT under simultaneous display, radio, motor and beeper activity. Record peak current, minimum voltage, reset events and charging temperature at low and high state of charge. Include wire resistance and connector drop. The AXP2101 DCDC1 silicon rating is 2 A, but allowable current through the Waveshare pad is not published. A realistic duty cycle, idle polling and Zigbee receive behavior must be measured before estimating runtime. A 500 mAh pack with an assumed 80% usable charge would mathematically yield 4 h at 100 mA average, or 40 h at 10 mA; neither average has been established for this handset. [AXP2101 manufacturer](https://www.x-powers.com/en.php/Info/product_detail/article_id/95) · [PUI indicator](https://puiaudio.com/product/indicators/AI-1027-TWT-3V-R) · [Reference battery](https://www.adafruit.com/product/1578)
+
+The finder needs the radio and polling path powered. A PMU-off remote cannot receive a find request. Verify finder latency, haptic/beeper output and wake behavior at the selected Zigbee poll interval.
+
+## Manufacturing evidence and limits
+
+Carrier A's retained KiCad 9.0.2 ERC report has zero errors/warnings; its DRC with schematic parity has zero violations, unconnected pads or footprint mismatches. The native carrier copper, component placement and Gerbers were retained for revision B. The new host wiring and enclosure were reviewed separately. Logs are in `validation/`; regenerate after any PCB change:
 
 ```sh
-kicad-cli sch erc --exit-code-violations -o validation/erc.txt carrier.kicad_sch
-kicad-cli pcb drc --schematic-parity --exit-code-violations -o validation/drc.txt carrier.kicad_pcb
+kicad-cli sch erc --exit-code-violations -o hardware/validation/erc.txt hardware/carrier.kicad_sch
+kicad-cli pcb drc --schematic-parity --exit-code-violations -o hardware/validation/drc.txt hardware/carrier.kicad_pcb
 ```
 
-The manufacturer's overview dimension raster depicts the enclosed variant. Calibrating p. 2 of the raw schematic placement artwork against eleven expansion pads on a 1.5 mm pitch gives approximately 33.04×40.64 mm bare PCB and 24.02×36.02 mm hole-center spacing. These values exclude protruding components, glass and connector clearance. The dimensions lack manufacturing tolerances. Reproduce the estimate with `validation/measure_vendor_artwork.py` and the exact PDF hash in `validation/vendor-artwork.json`. Measure a bare sample, panel, USB, switch locations and stack height before final printing. [Vendor schematic](https://files.waveshare.com/wiki/ESP32-C6-Touch-AMOLED-1.8/ESP32-C6-Touch-AMOLED-1.8-Schematic.pdf) · [Board overview and pad pitch](https://docs.waveshare.com/ESP32-C6-Touch-AMOLED-1.8) · [Cased-board drawing](https://docs.waveshare.com/assets/images/ESP32-C6-Touch-AMOLED-1.8-size-567e74ffd49f34e5d3d0e9ef419fcb30.webp)
+The bare display-board envelope is an **untoleranced estimate from placement artwork**, not a vendor fit drawing. `validation/measure_vendor_artwork.py` checks the source PDF hash, calibrates ten QFN pads against the ESP32-C6's 0.4 mm pitch and derives an approximately 37.16 × 45.21 mm graphical extent including the USB edge. CAD rounds this to 37.2 × 45.25 mm. Glass, rear stack, connectors and case access must be measured before final printing. See [measurement data](validation/vendor-artwork.json), [ESP32-C6 package drawing](https://www.espressif.com/sites/default/files/documentation/esp32-c6_datasheet_en.pdf) and [mechanical fit matrix](../mechanical/README.md).
 
-Sources for electrical limits and component configuration: [AXP2101](https://www.x-powers.com/en.php/Info/product_detail/article_id/95), [TCA9554](https://www.ti.com/lit/ds/symlink/tca9554.pdf), [DRV2605L](https://www.ti.com/lit/ds/symlink/drv2605l.pdf), [C10-100](https://www.precisionmicrodrives.com/datasheets/C10-100%20-%20datasheet-006.pdf), [PUI active indicator](https://puiaudio.com/product/indicators/AI-1027-TWT-3V-R), [protected battery](https://www.adafruit.com/product/1578), [BMM150 module](https://www.waveshare.com/wiki/BMM150_3-Axis_Magnetometer_Sensor). The assembled STEP incorporates standard KiCad package models. [KiCad models and licensing](https://gitlab.com/kicad/libraries/kicad-packages3D)
+Other primary references: [TCA9554](https://www.ti.com/lit/ds/symlink/tca9554.pdf), [BMM150 breakout](https://www.waveshare.com/wiki/BMM150_3-Axis_Magnetometer_Sensor), [KiCad model licensing](https://gitlab.com/kicad/libraries/kicad-packages3D). CAD, ERC and DRC checks do not establish a physically working, thermally validated or locally stocked product.

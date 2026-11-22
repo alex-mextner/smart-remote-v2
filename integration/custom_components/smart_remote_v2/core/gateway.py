@@ -65,10 +65,16 @@ def _numeric(value, name):
 
 
 def route(t: Binding, action: int, x: int, y: int, state: dict) -> Action | None:
-    if not 1 <= action <= 21:
+    if not (1 <= action <= 21 or action == 26):
         raise ValueError("unsupported action")
     name = ACTION_NAMES[action]
     if t.profile == "plants":
+        if action in (5, 16, 26) and not t.capabilities & (1 << 9):
+            raise ValueError("target capability disabled")
+        if action == 26:
+            if x not in (-1, 1) or y != 0:
+                raise ValueError("text page direction")
+            return Action(event="plant_page", data={"delta": x})
         if action in (5, 16):
             return Action(event="plant_info", data={"object_id": t.object_id})
         if action == 21:
@@ -76,6 +82,8 @@ def route(t: Binding, action: int, x: int, y: int, state: dict) -> Action | None
         raise ValueError("plants are read-only")
     if action == 21:
         return None
+    if action == 26:
+        raise ValueError("only plant lists expose pages")
     bit = {
         1: 1,
         2: 1,

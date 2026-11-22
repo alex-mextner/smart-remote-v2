@@ -6,7 +6,7 @@ import struct
 import cadquery as cq
 import numpy as np
 
-from enclosure import KEYS, LED_XY, PCB_Z, ROOT, SCREWS, SEAM, parts, refs
+from enclosure import KEYS, LED_XY, PCB_Z, PCB_Y, ROOT, SCREWS, SEAM, parts, refs
 
 
 def require(test, msg):
@@ -49,13 +49,13 @@ def main():
     iface = json.loads((ROOT.parent / "hardware/interface.json").read_text())["carrier"]
     require(
         iface["size_mm"] == [42, 42, 1.6]
-        and iface["center_xy_mm"] == [0, -16]
+        and iface["center_xy_mm"] == [0, PCB_Y]
         and iface["bottom_z_mm"] == PCB_Z,
         "carrier envelope",
     )
     require(
         {tuple(v) for v in iface["mount_xy_mm"]}
-        == {(x, y) for x in (-17, 17) for y in (-32, 0)},
+        == {(x, y) for x in (-17, 17) for y in (-30, 2)},
         "carrier mounts",
     )
     require(
@@ -84,7 +84,7 @@ def main():
                 < 0.001,
                 "Key motion: " + name,
             )
-    for dx in (0, 0.15, 0.35):
+    for dx in (0, -0.15, -0.35):
         require(
             parts["side_clutch"].translate((dx, 0, 0)).val().intersect(body).Volume()
             < 0.001,
@@ -102,31 +102,28 @@ def main():
         require(len(leds) == 1, "Carrier LED center: " + side)
         gap = guide.BoundingBox().zmin - leds[0].zmax
         require(0.30 < gap < 0.55, "Pickup gap: " + side)
-        require(guide.isInside(cq.Vector(x, y, 21.5)), "Missing face tip: " + side)
+        require(guide.isInside(cq.Vector(x, y, 13.8)), "Missing face tip: " + side)
         key_clearances = {}
         for name, key_x, key_y in KEYS:
             if key_x*x <= 0:
                 continue
             rail_x = float(np.sign(x))*5.0
-            require(guide.isInside(cq.Vector(rail_x,key_y,18.0)), "No guide beneath " + name)
+            require(guide.isInside(cq.Vector(rail_x,key_y,11.4)), "No guide beneath " + name)
             key = parts[name].translate((0,0,-0.35)).val()
-            require(key.isInside(cq.Vector(rail_x,key_y,19.1)), "No cap over guide: " + name)
+            require(key.isInside(cq.Vector(rail_x,key_y,12.2)), "No cap over guide: " + name)
             clearance = guide.distance(key)
             require(clearance >= .24, "Light guide versus pressed key: " + name)
             key_clearances[name] = round(clearance,3)
         optical[side] = {"emitter_gap_mm": round(gap,3), "fully_pressed_key_gap_mm": key_clearances}
-    # Screws from underside: start at counterbore seat, terminate below blind pilot.
-    for seating_plane in (1.10, 1.40, 1.75):
-        tip = seating_plane + 14
-        require(SEAM + 4 <= tip < SEAM + 6.59, "case screw length")
-    for x, y in SCREWS:
-        require(
-            not (
-                -17.4 - 2.25 < x < 17.4 + 2.25
-                and 32 - 23.4 - 2.25 < y < 32 + 23.4 + 2.25
-            ),
-            "screw over cell",
-        )
+    # M2x8 case screws from z1.15 seat, tip9.15 below blind pilot end11.29.
+    require(SEAM+3 < 1.15+8 < SEAM+5.49, "case screw length")
+    cell=refs["protected_cell_limit"].val()
+    for x,y in SCREWS:
+        shank=cq.Workplane("XY").center(x,y).circle(1.1).extrude(SEAM).val()
+        require(shank.intersect(parts["lower_shell"].val()).Volume()<.001,
+                "Blocked lower-shell screw passage")
+        axis=cq.Workplane("XY").center(x,y).circle(2.3).extrude(13).val()
+        require(axis.intersect(cell).Volume()<.001,"screw enters cell envelope")
     report = json.loads((ROOT / "validation.json").read_text())
     require(report["intersection_mm3"] == [], "unexpected static interference")
     report.update(
@@ -134,6 +131,7 @@ def main():
         stl_meshes=stls,
         button_shell_travel_checked_mm=[0, 0.15, 0.35],
         carrier_interface_matches=True,
+        lower_case_screw_passages_clear=True,
         lightguide_clearance=optical,
     )
     (ROOT / "validation.json").write_text(json.dumps(report, indent=2) + "\n")

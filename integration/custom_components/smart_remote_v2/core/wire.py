@@ -8,7 +8,7 @@ import zlib
 PACKET = struct.Struct("<BBIIIHBBhhHI")
 MANIFEST = struct.Struct("<BBIIHBBHIB")
 TEXT = struct.Struct("<BIIHIBBB")
-POSE = struct.Struct("<BBIII4fB")
+POSE = struct.Struct("<BBIII4fBI")
 ACTION_NAMES = (
     "",
     "up",
@@ -36,6 +36,7 @@ ACTION_NAMES = (
     "find_stop",
     "state",
     "scene_sync",
+    "text_page",
 )
 
 
@@ -70,7 +71,7 @@ def decode(data: bytes, direction: str | None = None) -> Packet:
     p = Packet(*PACKET.unpack(data))
     if p.version != 1 or p.kind not in (1, 2, 3, 4) or p.session == 0:
         raise ValueError("packet version/kind/session")
-    if not 1 <= p.action <= 25 or p.flags & ~1 or not 1 <= p.ttl_ms <= 10000:
+    if not 1 <= p.action <= 26 or p.flags & ~1 or not 1 <= p.ttl_ms <= 10000:
         raise ValueError("packet action/flags/ttl")
     if direction not in (None, "uplink", "downlink"):
         raise ValueError("direction")
@@ -79,7 +80,7 @@ def decode(data: bytes, direction: str | None = None) -> Packet:
     if direction == "downlink" and p.kind not in (2, 3):
         raise ValueError("downlink kind")
     if p.kind == 1 and (
-        p.action >= 22 or p.target_slot == 0 or p.scene_revision == 0 or p.sequence == 0
+        (p.action >= 22 and p.action != 26) or p.target_slot == 0 or p.scene_revision == 0 or p.sequence == 0
     ):
         raise ValueError("intent scope")
     if p.kind == 4 and p.action != 24:
@@ -88,6 +89,8 @@ def decode(data: bytes, direction: str | None = None) -> Packet:
         raise ValueError("ack")
     if p.kind == 3 and p.action not in (21, 22, 23, 24, 25):
         raise ValueError("control action")
+    if p.action == 26 and (p.x not in (-1, 1) or p.y != 0):
+        raise ValueError("text page direction")
     if p.action == 12 and p.x not in (0, 1):
         raise ValueError("explicit mute state")
     if p.action == 15 and not 0 <= p.x <= 3:
@@ -246,7 +249,7 @@ def _utf8_chunks(text: str, limit: int):
 def text_frames(session, revision, slot, serial, text) -> list[bytes]:
     chunks = _utf8_chunks(text, 48)
     if (
-        not 1 <= len(chunks) <= 16
+        not 1 <= len(chunks) <= 64
         or not 1 <= slot <= 65535
         or not 1 <= session <= 0xFFFFFFFF
         or not 1 <= revision <= 0xFFFFFFFF
@@ -269,7 +272,7 @@ def decode_text(data: bytes) -> dict:
         or not session
         or not revision
         or not slot
-        or not 1 <= count <= 16
+        or not 1 <= count <= 64
         or not 0 <= page < count
         or n > 48
         or len(data) != TEXT.size + n
@@ -296,11 +299,13 @@ def decode_pose(data: bytes) -> dict:
         raise ValueError("pose length")
     version, kind, session, seq, uptime, *tail = POSE.unpack(data)
     q = tail[:4]
-    quality = tail[4]
+    quality, orientation_epoch = tail[4:]
     if (
-        version != 1
+        version != 2
         or kind != 5
         or not session
+        or not seq
+        or not orientation_epoch
         or quality not in (0, 1, 2)
         or not all(math.isfinite(x) for x in q)
         or abs(math.hypot(*q) - 1) > 0.01
@@ -312,4 +317,5 @@ def decode_pose(data: bytes) -> dict:
         uptime_ms=uptime,
         quaternion=tuple(q),
         quality=quality,
+        orientation_epoch=orientation_epoch,
     )

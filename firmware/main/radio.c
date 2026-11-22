@@ -1,4 +1,5 @@
 #include "radio.h"
+#include "pose.h"
 #include "esp_zigbee_core.h"
 #include "ha/esp_zigbee_ha_standard.h"
 #include "esp_timer.h"
@@ -51,9 +52,9 @@ bool radio_receive(uint8_t *cmd, uint8_t *bytes, uint8_t *size, uint32_t *age) {
 }
 bool radio_joined(void) { return atomic_load(&joined); }
 static bool transmit(uint8_t cmd, const uint8_t *bytes, size_t size) {
-    if (!radio_joined() || !esp_zb_lock_acquire(0))
+    if (size > POSE_BYTES || !radio_joined() || !esp_zb_lock_acquire(0))
         return false;
-    uint8_t payload[32] = {size};
+    uint8_t payload[POSE_BYTES + 1] = {size};
     memcpy(payload + 1, bytes, size);
     esp_zb_zcl_custom_cluster_cmd_req_t r = {0};
     r.zcl_basic_cmd.dst_addr_u.addr_short = 0;
@@ -76,14 +77,11 @@ bool radio_send(packet_t *f) {
     encode(bytes, f);
     return transmit(0, bytes, 28);
 }
-bool radio_pose(uint32_t session, uint32_t seq, const float q[4]) {
-    uint8_t bytes[31] = {1, 5};
-    put32(bytes + 2, session);
-    put32(bytes + 6, seq);
-    put32(bytes + 10, millis());
-    memcpy(bytes + 14, q, 16);
-    bytes[30] = 1;
-    return transmit(3, bytes, 31);
+bool radio_pose(uint32_t session, uint32_t seq, const float q[4], uint8_t quality,
+                 uint32_t orientation_epoch, uint32_t sample_uptime_ms) {
+    uint8_t bytes[POSE_BYTES];
+    encode_pose(bytes, session, seq, sample_uptime_ms, q, quality, orientation_epoch);
+    return transmit(3, bytes, POSE_BYTES);
 }
 static void steer(uint8_t mode) { esp_zb_bdb_start_top_level_commissioning(mode); }
 void esp_zb_app_signal_handler(esp_zb_app_signal_t *s) {

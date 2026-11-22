@@ -1,7 +1,8 @@
-"""Authenticated relative mouse adapter for one explicitly bound Linux host and handset."""
+"""Authenticated relative mouse for an explicitly bound Linux or Android host."""
 
 import argparse
 import asyncio
+import logging
 import os
 import re
 import sqlite3
@@ -14,6 +15,7 @@ from .common import auth_token, http_options, read_request, serve
 
 IEEE = re.compile(r"(?:[0-9a-f]{2}:){7}[0-9a-f]{2}")
 ACTIONS = {"pointer_delta", "pointer_click", "pointer_context", "scroll"}
+_LOGGER = logging.getLogger(__name__)
 
 
 class LinuxMouse:
@@ -61,8 +63,12 @@ class Pointer:
             "CREATE TABLE IF NOT EXISTS states (ieee TEXT, session INTEGER, seq INTEGER, active INTEGER, PRIMARY KEY(ieee,session))"
         )
         self.pending = self.timer = None
+        self.output_failed = False
+        self.closed = False
 
     def accept(self, body):
+        if self.output_failed or self.closed:
+            raise OSError("Pointer output failed; restart after restoring the target")
         if set(body) != {"event_id", "action", "x", "y", "expires_at_ms"}:
             raise ValueError("Unexpected pointer fields")
         action, x, y = body["action"], body["x"], body["y"]
@@ -125,16 +131,27 @@ class Pointer:
             if self.timer is None:
                 self.timer = asyncio.get_running_loop().call_later(0.008, self.flush)
             return "queued"
-        self.mouse.emit(action, x, y)
+        try:
+            self.mouse.emit(action, x, y)
+        except OSError:
+            self.output_failed = True
+            raise
         return "applied"
 
     def flush(self):
         self.timer = None
         item, self.pending = self.pending, None
         if item and self.clock() < item[3]:
-            self.mouse.emit(*item[:3])
+            try:
+                self.mouse.emit(*item[:3])
+            except OSError:
+                self.output_failed = True
+                _LOGGER.error("Pointer output disconnected; queued motion was discarded")
 
     def close(self):
+        if self.closed:
+            return
+        self.closed = True
         if self.timer:
             self.timer.cancel()
         self.pending = None
@@ -151,6 +168,8 @@ def application(pointer, token):
             return web.json_response({"status": pointer.accept(body)})
         except ValueError as exc:
             raise web.HTTPBadRequest(text=str(exc)) from exc
+        except OSError as exc:
+            raise web.HTTPServiceUnavailable(text="Pointer output unavailable") from exc
 
     async def cleanup(_):
         pointer.close()
@@ -163,6 +182,10 @@ def application(pointer, token):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ieee", required=True)
+    parser.add_argument("--backend", choices=("linux", "scrcpy"), default="linux")
+    parser.add_argument("--adb-serial", help="Explicit authorized device from adb devices")
+    parser.add_argument("--scrcpy-server", help="Verified scrcpy-server-v5.0.1 artifact path")
+    parser.add_argument("--adb", default="adb", help="Android Platform Tools adb executable")
     parser.add_argument(
         "--state",
         required=True,
@@ -172,7 +195,25 @@ def main():
     args = parser.parse_args()
     os.umask(0o077)
     token = auth_token("SMART_REMOTE_POINTER_TOKEN")
-    serve(application(Pointer(args.ieee, args.state, LinuxMouse()), token), args)
+    if args.backend == "scrcpy":
+        from .scrcpy_mouse import ScrcpyMouse
+
+        if not args.adb_serial or not args.scrcpy_server:
+            parser.error("scrcpy needs --adb-serial and --scrcpy-server")
+        mouse = ScrcpyMouse(args.adb_serial, args.scrcpy_server, args.adb)
+    else:
+        if args.adb_serial or args.scrcpy_server:
+            parser.error("ADB options require --backend scrcpy")
+        mouse = LinuxMouse()
+    try:
+        driver = Pointer(args.ieee, args.state, mouse)
+    except BaseException:
+        mouse.close()
+        raise
+    try:
+        serve(application(driver, token), args)
+    finally:
+        driver.close()
 
 
 if __name__ == "__main__":

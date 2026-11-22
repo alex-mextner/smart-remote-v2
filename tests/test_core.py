@@ -22,6 +22,15 @@ class Contracts(unittest.TestCase):
     def setUp(self):
         self.assertIsNotNone(wire, "wire/core implementation is missing")
 
+    def test_pose_v2_carries_nonzero_persistent_orientation_epoch(self):
+        payload = struct.pack("<BBIII4fBI", 2, 5, 81, 5, 1000, 1, 0, 0, 0, 1, 2)
+        self.assertEqual(len(payload), 35)
+        pose = wire.decode_pose(payload)
+        self.assertEqual((pose["session"], pose["sequence"], pose["orientation_epoch"]), (81, 5, 2))
+        for bad in (payload[:31], b"\x01" + payload[1:], payload[:-4] + bytes(4)):
+            with self.assertRaises(ValueError):
+                wire.decode_pose(bad)
+
     def test_wire_signed_step_golden(self):
         p = wire.decode(GOLDEN, "uplink")
         self.assertEqual(
@@ -78,6 +87,36 @@ class Contracts(unittest.TestCase):
         self.assertGreater(len(pages), 1)
         self.assertEqual("".join(wire.decode_text(p)["text"] for p in pages), text)
         self.assertTrue(all(len(p) <= 66 for p in pages))
+
+    def test_large_plant_group_is_complete_across_bounded_pages(self):
+        from core import plants
+
+        readings = [dict(label=f"Растение {n:03d}", summary="влажность 42%; свет 900 lx") for n in range(200)]
+        pages = plants.pages(readings)
+        self.assertGreater(len(pages), 2)
+        whole = "\n".join(pages)
+        for row in readings:
+            self.assertIn(f"{row['label']}: {row['summary']}", whole)
+        for page in pages:
+            fragments = wire.text_frames(9, 3, 1, 8, page)
+            self.assertLessEqual(len(fragments), 64)
+            self.assertEqual("".join(wire.decode_text(f)["text"] for f in fragments), page)
+        # A single unusually long description also remains reachable.
+        long = "Ж😀" * 2000
+        pages = plants.pages([dict(label="Монстера", summary=long)])
+        body = "".join(p.split("\n", 1)[1] for p in pages)
+        self.assertEqual(body, "Монстера: " + long)
+        for page in pages:
+            self.assertLessEqual(len(wire.text_frames(9, 3, 1, 8, page)), 64)
+
+    def test_text_page_intent_is_scoped_and_bounded(self):
+        from dataclasses import replace
+
+        p = wire.Packet(1, 1, 9, 2, 3, 1, 26, 0, 1, 0, 500, 20)
+        self.assertEqual(wire.decode(wire.encode(p), "uplink"), p)
+        for update in [{"x": 0}, {"x": 2}, {"y": 1}, {"kind": 3}, {"target_slot": 0}]:
+            with self.assertRaises(ValueError):
+                wire.encode(replace(p, **update))
 
     def make_gate(self):
         return gateway.SessionGate({"00:11:22:33:44:55:66:77"})
@@ -169,6 +208,11 @@ class Contracts(unittest.TestCase):
             with self.subTest(action=action), self.assertRaises(ValueError):
                 gateway.route(t, action, 1, 0, {})
         self.assertEqual(gateway.route(t, 16, 0, 0, {}).event, "plant_info")
+        self.assertEqual(gateway.route(t, 26, 1, 0, {}).event, "plant_page")
+        disabled = gateway.Binding(4, "plants", "plants", None, capabilities=0)
+        for action in (5, 16, 26):
+            with self.assertRaises(ValueError):
+                gateway.route(disabled, action, 1, 0, {})
 
     def test_unknown_device_state_does_not_toggle_power(self):
         with self.assertRaises(ValueError):

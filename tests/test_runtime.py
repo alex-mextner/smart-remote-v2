@@ -60,6 +60,20 @@ class RuntimeRegressions(unittest.IsolatedAsyncioTestCase):
             (ROOT / "examples/private-bindings.example.json").read_text()
         )
         self.seed = json.loads((ROOT / "examples/scene.json").read_text())
+        # Automatic-pointing fixtures use a surveyed common root frame. The
+        # example room frame is an exact identity, so this explicit conversion
+        # changes no geometry or uncertainty; general scene API tests keep the
+        # original multi-frame example and exercise transforms separately.
+        fixture_scene = scene.SceneStore(self.seed)
+        for obj in self.seed["objects"]:
+            metric = obj.get("metric")
+            if metric and metric["frame_id"] == "room:demo":
+                metric["position_m"] = list(fixture_scene.transform(
+                    metric["position_m"], "room:demo", "world"))
+                for aim in metric.get("aim_points", []):
+                    aim["position_m"] = list(fixture_scene.transform(
+                        aim["position_m"], "room:demo", "world"))
+                metric["frame_id"] = "world"
         self.storage = DurableState(self.hass, Path(self.temp.name) / "state.json")
         self.runtimes = []
         self.radio = []
@@ -230,12 +244,13 @@ class RuntimeRegressions(unittest.IsolatedAsyncioTestCase):
         chunks = [
             wire.decode_text(raw) for _, command, raw in self.radio if command == 4
         ]
-        serial = max(c["serial"] for c in chunks)
-        chosen = sorted(
-            (c for c in chunks if c["serial"] == serial), key=lambda c: c["page"]
-        )
-        self.assertEqual(len(chosen), chosen[0]["count"])
-        return serial, "".join(c["text"] for c in chosen)
+        for serial in sorted({c["serial"] for c in chunks}, reverse=True):
+            chosen = sorted(
+                (c for c in chunks if c["serial"] == serial), key=lambda c: c["page"]
+            )
+            if len(chosen) == chosen[0]["count"]:
+                return serial, "".join(c["text"] for c in chosen)
+        return -1, ""
 
     async def test_real_zigpy_quirk_deserializes_and_routes_through_ha_bus(self):
         import zigpy.types as zt
@@ -302,6 +317,7 @@ class RuntimeRegressions(unittest.IsolatedAsyncioTestCase):
             await rt.find(IEEE, 3)
         rt.selected[IEEE] = 9
         await rt.send_state(IEEE)
+        await self.until(lambda: self.latest_text()[0] >= 0)
         before_control = max(p.sequence for p in self.frames(3))
         before_text, _ = self.latest_text()
         await rt.close()
@@ -312,6 +328,7 @@ class RuntimeRegressions(unittest.IsolatedAsyncioTestCase):
         await reloaded.find(IEEE, 3)
         reloaded.selected[IEEE] = 9
         await reloaded.send_state(IEEE)
+        await self.until(lambda: self.latest_text()[0] > before_text)
         self.assertTrue(all(p.sequence > before_control for p in self.frames(3)))
         self.assertGreater(self.latest_text()[0], before_text)
 
@@ -338,6 +355,7 @@ class RuntimeRegressions(unittest.IsolatedAsyncioTestCase):
         rt.calibrations[IEEE] = {
             "q": [1, 0, 0, 0],
             "session": SESSION,
+            "orientation_epoch": 1,
             "frame_id": "world",
             "expires": time.monotonic() + 30,
         }
@@ -347,6 +365,8 @@ class RuntimeRegressions(unittest.IsolatedAsyncioTestCase):
             "sequence": 1,
             "quaternion": [1, 0, 0, 0],
             "quality": 1,
+            "orientation_epoch": 1,
+            "uptime_ms": 1000,
         }
         rt.pose(IEEE, dict(pose))
         await self.until(lambda: any(p.action == 21 for p in self.frames(3)))
@@ -540,7 +560,7 @@ class RuntimeRegressions(unittest.IsolatedAsyncioTestCase):
                 obj["label"] = "Пальма справа"
         rt = await self.boot()
         await self.intent(rt, 21, slot=9)
-        await self.until(lambda: any(command == 4 for _, command, _ in self.radio))
+        await self.until(lambda: self.latest_text()[0] >= 0)
         serial, text = self.latest_text()
         self.assertIn("Папоротник возле окна: moisture 40%", text)
         self.assertIn("Пальма справа: moisture 61%", text)
@@ -574,6 +594,128 @@ class RuntimeRegressions(unittest.IsolatedAsyncioTestCase):
         await self.intent(rt, 7)
         self.assertFalse(self.calls)
         self.assertEqual(self.frames(2)[-1].x, 2)
+
+    async def test_large_plant_list_pages_reset_and_speech_survives_radio_failure(self):
+        template = next(o for o in self.seed["objects"] if o["id"] == "plant:fern")
+        for n in range(120):
+            item = copy.deepcopy(template)
+            item.update(id=f"plant:extra_{n}", label=f"Большое растение номер {n:03d}")
+            self.seed["objects"].append(item)
+        spoken = []
+
+        async def speak(call):
+            spoken.append(call.data["message"])
+
+        self.hass.services.async_register("test_voice", "speak", speak)
+        self.config["plant_info_service"] = {"domain": "test_voice", "service": "speak"}
+        rt = await self.boot()
+        await self.intent(rt, 21, slot=9)
+        await self.until(lambda: self.latest_text()[0] >= 0)
+        view = rt.plant_views[IEEE]
+        count = len(view["pages"])
+        self.assertGreater(count, 2)
+        all_pages = [self.latest_text()[1]]
+        for n in range(1, count):
+            before = self.latest_text()[0]
+            await self.intent(rt, 26, x=1, slot=9)
+            await self.until(lambda: self.latest_text()[0] > before)
+            self.assertEqual(rt.plant_views[IEEE]["index"], n)
+            all_pages.append(self.latest_text()[1])
+        for n in range(120):
+            self.assertIn(f"Большое растение номер {n:03d}", "\n".join(all_pages))
+        await self.intent(rt, 26, x=1, slot=9)
+        self.assertEqual(rt.plant_views[IEEE]["index"], count - 1)
+        await self.intent(rt, 21, slot=1)
+        await self.intent(rt, 21, slot=9)
+        self.assertEqual(rt.plant_views[IEEE]["index"], 0)
+
+        original = rt.send
+
+        async def missing_display(i, command, raw):
+            if command == 4:
+                raise OSError("deliberate display radio failure")
+            await original(i, command, raw)
+
+        rt.send = missing_display
+        await self.intent(rt, 16, slot=9)
+        await self.until(lambda: bool(spoken) and any(d["reason"] == "plant_display_failed" for d in self.diagnostics))
+        self.assertEqual(len(self.plant_events[-1]["plants"]), 122)
+        self.assertIn("Большое растение номер 119", spoken[-1])
+        self.assertEqual(self.frames(2)[-1].x, 0)
+        self.assertTrue(any(d["reason"] == "plant_display_failed" for d in self.diagnostics))
+
+    async def test_plant_display_transfer_never_holds_the_key_worker(self):
+        rt = await self.boot()
+        blocked, release = asyncio.Event(), asyncio.Event()
+        original = rt.send
+
+        async def slow_display(i, command, raw):
+            if command == 4:
+                blocked.set()
+                await release.wait()
+            await original(i, command, raw)
+
+        rt.send = slow_display
+        await self.intent(rt, 21, slot=9)
+        await asyncio.wait_for(blocked.wait(), 1)
+        # Target selection and power complete while the long text job is held.
+        await asyncio.wait_for(self.intent(rt, 21, slot=1), 0.5)
+        await asyncio.wait_for(self.intent(rt, 7, slot=1), 0.5)
+        self.assertEqual(rt.selected[IEEE], 1)
+        self.assertEqual(self.calls[-1][0:2], ("media_player", "turn_off"))
+        self.assertTrue(all(command != 4 for _, command, _ in self.radio))
+        release.set()
+
+    async def test_scheduled_plant_job_keeps_original_boot_before_first_await(self):
+        rt = await self.boot()
+        rt.select_local(IEEE, 9)
+        rt.schedule_plants(IEEE, rt.bindings[9], rt.plants(rt.bindings[9]))
+        # The asynchronous job has not run yet. A new boot invalidates the
+        # captured readings even before the first fragment can be scheduled.
+        rt.gate.devices[IEEE]["session"] = SESSION + 1
+        await rt.plant_jobs[IEEE]
+        await self.hass.async_block_till_done()
+        self.assertTrue(all(command != 4 for _, command, _ in self.radio))
+        self.assertTrue(any(d["reason"] == "plant_display_failed" for d in self.diagnostics))
+
+    async def test_lost_orientation_continuity_requires_new_calibration(self):
+        rt = await self.boot()
+        rt.set_position(IEEE, [3, 1, 1.2], "world", 0.01, 30)
+        pose = {"session": SESSION, "sequence": 1, "quaternion": [1, 0, 0, 0], "quality": 1, "orientation_epoch": 1}
+        rt.pose(IEEE, dict(pose))
+        rt.calibrate(IEEE, 1)
+        self.assertIn(IEEE, rt.calibrations)
+        rt.candidates[IEEE] = (1, time.monotonic())
+        rt.pose(IEEE, dict(pose, sequence=2, quality=0))
+        self.assertNotIn(IEEE, rt.calibrations)
+        self.assertNotIn(IEEE, rt.candidates)
+        with self.assertRaisesRegex(ValueError, "fresh pose"):
+            rt.calibrate(IEEE, 1)
+        rt.pose(IEEE, dict(pose, sequence=3))
+        self.assertNotIn(IEEE, rt.calibrations)
+        rt.calibrate(IEEE, 1)
+        self.assertIn(IEEE, rt.calibrations)
+
+    async def test_orientation_epoch_survives_all_lost_invalid_reports(self):
+        rt = await self.boot()
+        rt.set_position(IEEE, [3, 1, 1.2], "world", 0.01, 30)
+        first = {"session": SESSION, "sequence": 1, "quaternion": [1, 0, 0, 0],
+                 "quality": 1, "orientation_epoch": 1}
+        rt.pose(IEEE, dict(first))
+        rt.calibrate(IEEE, 1)
+        rt.candidates[IEEE] = (1, time.monotonic())
+        rt.pending_selection[IEEE] = {"slot": 1, "sent": time.monotonic()}
+        # Packets 2,3,4 (quality0) never arrive. Packet5 carries lasting epoch2.
+        recovered = dict(first, sequence=5, orientation_epoch=2)
+        rt.pose(IEEE, recovered)
+        self.assertNotIn(IEEE, rt.calibrations)
+        self.assertNotIn(IEEE, rt.candidates)
+        self.assertNotIn(IEEE, rt.pending_selection)
+        rt.calibrate(IEEE, 1)
+        self.assertEqual(rt.calibrations[IEEE]["orientation_epoch"], 2)
+        with self.assertRaisesRegex(ValueError, "orientation epoch"):
+            rt.pose(IEEE, dict(first, sequence=6))
+        self.assertEqual(rt.last_pose[IEEE]["orientation_epoch"], 2)
 
     async def test_latest_pointer_motion_keeps_click_and_context_barriers(self):
         queue = IntentQueue(maxsize=8)
@@ -746,7 +888,7 @@ class RuntimeRegressions(unittest.IsolatedAsyncioTestCase):
             await original(i, command, payload)
 
         rt.send = delayed_radio
-        stale_snapshot = asyncio.create_task(rt.send_state(IEEE))
+        stale_snapshot = asyncio.create_task(rt.send_plants(IEEE, rt.bindings[9], rt.plants(rt.bindings[9])))
         await asyncio.wait_for(held.wait(), 2)
         self.emit(wire.Packet(1, 4, SESSION + 1, 0, 0, 0, 24, 0, 1, 0, 5000, 0))
         try:
