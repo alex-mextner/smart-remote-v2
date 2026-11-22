@@ -45,9 +45,9 @@ STYLES = {
         "body",
         fontName="Guide",
         fontSize=9.1,
-        leading=13.8,
+        leading=13.2,
         textColor=INK,
-        spaceAfter=7,
+        spaceAfter=6,
     ),
     "h1": ParagraphStyle(
         "h1",
@@ -89,7 +89,7 @@ STYLES = {
         fontSize=8,
         leading=11,
         textColor=colors.HexColor("#52666C"),
-        spaceAfter=7,
+        spaceAfter=6,
     ),
 }
 

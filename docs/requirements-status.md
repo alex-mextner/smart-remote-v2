@@ -50,7 +50,7 @@
 | Bluetooth AoA/AoD | Исследованы hardware/array требования, контракт измерений | C6 не реализует direction finding; дешёвый MCU сам не заменяет антенную решётку |
 | Wi-Fi CSI / radar presence | Отдельные стационарные LD6004/ESPectre конфигурации | Tracks людей не идентифицируют пульт; произвольные предметы не получают автоматически координаты |
 | Объединение нескольких датчиков | Frame/clock/provenance/covariance в API и библиотеке | Реальная взаимная привязка и association не выполнены |
-| Универсальный редактор | HA scene API, durable CAS, subscribe, nearby, полный snapshot и strict projection, JS client | Подключение существующего FloorHouse интерфейса остаётся deployment; другой агент не считается уже синхронизированным |
+| Универсальный редактор | HA scene API, standalone scene_only без пульта/координатора, durable CAS, subscribe, nearby, полный snapshot и strict projection, JS client | Подключение существующего FloorHouse интерфейса остаётся deployment; другой агент не считается уже синхронизированным |
 | Схематично / точно | Независимые schematic и metric, unknown Z сохраняется; aim points следуют за объектом | Точные данные необходимо измерить |
 
 ## Первый физический цикл

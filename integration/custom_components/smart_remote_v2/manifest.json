@@ -7,6 +7,9 @@
   ],
   "config_flow": true,
   "dependencies": [
+    "websocket_api"
+  ],
+  "after_dependencies": [
     "zha"
   ],
   "documentation": "https://github.com/alex-mextner/smart-remote-v2",

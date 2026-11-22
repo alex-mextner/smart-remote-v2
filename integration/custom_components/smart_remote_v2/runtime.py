@@ -26,8 +26,13 @@ class Runtime:
         self.config = config
         self.storage = storage
         self.scene = scene.SceneStore(scene_data)
+        self.scene_only = config.get("scene_only", False)
+        if type(self.scene_only) is not bool:
+            raise ValueError("scene_only must be boolean")
         remotes = config.get("remotes", [])
-        if not isinstance(remotes, list) or not 1 <= len(remotes) <= 32:
+        if self.scene_only and (remotes or config.get("targets", [])):
+            raise ValueError("scene_only requires empty remotes and targets")
+        if not isinstance(remotes, list) or not (0 if self.scene_only else 1) <= len(remotes) <= 32:
             raise ValueError("configure1..32 remotes")
         self.remotes = {r["ieee"].lower(): copy.deepcopy(r) for r in remotes}
         if len(self.remotes) != len(remotes) or not all(
@@ -35,7 +40,7 @@ class Runtime:
         ):
             raise ValueError("invalid/duplicate IEEE")
         targets = config.get("targets", [])
-        if not isinstance(targets, list) or not 1 <= len(targets) <= 16:
+        if not isinstance(targets, list) or not (0 if self.scene_only else 1) <= len(targets) <= 16:
             raise ValueError("configure1..16 target slots")
         self.bindings = {}
         for row in targets:
@@ -88,7 +93,7 @@ class Runtime:
                 self.host_seq[i] = row["reserved"]
         self.binding_digest = hashlib.sha256(
             json.dumps(
-                config["targets"], sort_keys=True, separators=(",", ":")
+                targets, sort_keys=True, separators=(",", ":")
             ).encode()
         ).hexdigest()
         previous_digest = (saved or {}).get("binding_digest")
@@ -100,8 +105,9 @@ class Runtime:
 
     async def start(self):
         await self.persist()
-        self.unsubs.append(self.hass.bus.async_listen("zha_event", self.on_event))
-        self.unsubs.append(self.hass.bus.async_listen("state_changed", self.on_state))
+        if not self.scene_only:
+            self.unsubs.append(self.hass.bus.async_listen("zha_event", self.on_event))
+            self.unsubs.append(self.hass.bus.async_listen("state_changed", self.on_state))
         self.tasks = [
             asyncio.create_task(self.worker(i), name=f"{DOMAIN}:{i}")
             for i in self.remotes

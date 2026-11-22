@@ -1,7 +1,19 @@
 {
   "config": {
-    "step": {"user": {"title": "Connect your remote", "description": "Install the custom ZHA quirk and prepare the private target bindings first. The file is relative to the Home Assistant configuration directory.", "data": {"bindings_file": "Private bindings JSON file"}}},
-    "error": {"invalid_config": "The JSON file is missing or invalid. It must contain remotes and targets."},
-    "abort": {"single_instance_allowed": "The shared remote gateway is already configured."}
+    "step": {
+      "user": {
+        "title": "Room scene and remote",
+        "description": "Choose a private configuration file relative to the Home Assistant configuration directory. A room scene can run independently. For handset mode, prepare ZHA and the target bindings first.",
+        "data": {
+          "bindings_file": "Private bindings JSON file"
+        }
+      }
+    },
+    "error": {
+      "invalid_config": "The JSON file is missing or invalid. Configure remotes and targets, or enable scene_only with both lists empty."
+    },
+    "abort": {
+      "single_instance_allowed": "The shared remote gateway is already configured."
+    }
   }
 }

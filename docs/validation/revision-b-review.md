@@ -122,6 +122,19 @@ Python verification used `.work/ha-venv/bin/python` (3.14) with the existing sib
 
 **Final verdict:** no remaining confirmed important defect in the reviewed changes after R1–R5 fixes and the narrow calibration-budget follow-up. The software fixes are accepted for the stated prototype scope. Automatic pointing still requires physical validation of sensor axes, grip repeatability, yaw drift and the declared measurement/error envelopes; those properties have not been established by this review. The common root Z-up restriction is intentional until frame-transform uncertainty is propagated through the pointing path. The final source/build/release gate belongs to the root task; no device or home deployment was performed here.
 
+## Narrow release follow-up: independent scene provider
+
+Baseline for this follow-up: `2e3919b`. Scope was limited to the explicit `scene_only: true` mode, setup flow, dependency declaration, example and new regression.
+
+**Verdict: accepted; no important finding remains in this diff.**
+
+- Both the configuration flow and Runtime require an actual boolean mode. Scene-only mode permits empty/omitted remote and target lists and rejects populated or mistyped lists. Normal handset mode retains the existing nonempty validation.
+- The empty runtime has no workers, radio/state listeners, active sessions, initial synchronization jobs or selected targets. Restored sessions are filtered against the empty paired set. Scene replacement cannot enter the radio synchronization loop.
+- `websocket_api` is the hard dependency, which supplies the actual endpoint. `zha` is only an ordering dependency when present; this mode does not require a coordinator.
+- The actual setup function still registers all four scene commands. Registered find/sync services reject an absent remote before entering radio code; position/calibration paths likewise have no configured remote to operate.
+
+Independent verification: all **3 new scene-only tests passed**, covering entry startup, get/subscription, CAS conflict, nearby queries, durable reload, normal/mixed mode validation and the ConfigFlow path. An additional actual-HA setup/service check replaced `Runtime.send` with a failing mock: setup and unload completed, all four scene commands registered, find/sync rejected, the mock was never called, and no ZHA runtime was created. `git diff --check` passed. No unrelated suite, physical device or home action was rerun for this follow-up.
+
 ## Final integration gate
 
-The permanent runtime fixture now explicitly transforms the exact identity room frame into root. The complete main Python suite (87 cases), adapters (11), FTM adapter (4), JavaScript client (7) and six native C executables subsequently passed. See final-tests.json for source hashes and the independent firmware/geometry records.
+The permanent runtime fixture explicitly transforms the exact identity room frame into root. The final complete main Python suite passed 90 cases, including the three scene-only regressions; adapters passed 11 and FTM passed 4. JavaScript client passed 7 cases and all six native C executables passed. See final-tests.json for source hashes and the independent firmware/geometry records.

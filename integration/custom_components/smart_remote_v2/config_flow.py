@@ -26,16 +26,19 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     if path.stat().st_size > 1_048_576:
                         raise ValueError("configuration too large")
                     data = json.loads(path.read_text())
-                    if (
-                        not isinstance(data, dict)
-                        or not data.get("remotes")
-                        or not data.get("targets")
-                    ):
+                    if not isinstance(data, dict) or type(data.get("scene_only", False)) is not bool:
+                        raise ValueError("invalid configuration mode")
+                    if data.get("scene_only", False):
+                        if any(not isinstance(data.get(k, []), list) or data.get(k, [])
+                               for k in ("remotes", "targets")):
+                            raise ValueError("scene_only requires empty remotes/targets")
+                    elif not data.get("remotes") or not data.get("targets"):
                         raise ValueError("missing remotes/targets")
                     return data
 
-                await self.hass.async_add_executor_job(load)
-                return self.async_create_entry(title="Smart Remote v2", data=user_input)
+                data = await self.hass.async_add_executor_job(load)
+                title = "Spatial scene" if data.get("scene_only", False) else "Smart Remote v2"
+                return self.async_create_entry(title=title, data=user_input)
             except (OSError, ValueError, TypeError):
                 errors["base"] = "invalid_config"
         return self.async_show_form(

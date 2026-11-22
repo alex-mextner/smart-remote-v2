@@ -9,7 +9,7 @@
 | Основная прошивка | Полная компиляция/линковка ESP-IDF 5.5.5, BSP 2.0.0, ESP32-C6, GCC 14.2.0. App 1 165 504 bytes. Все 4 SHA256SUMS совпали. |
 | Commissioning-прошивка | Отдельная сборка с BMM150 и USB IMU/MAG diagnostics: 1 170 560 bytes. Стандартный образ эти функции не включает. |
 | C-логика | 6 native executables: core gestures/wire, scene, attitude, text, BMM transport, pose v2. C11, strict warnings. Attitude/text дополнительно прошли ASan/UBSan. |
-| Основные Python-тесты | 87 passed: core, настоящий HA runtime, durable storage, scene, streaming fusion, HA WebSocket, selection freshness и calibration. |
+| Основные Python-тесты | 90 passed: core, настоящий HA runtime, durable storage, scene, streaming fusion, HA WebSocket, selection freshness, calibration и standalone scene provider без координатора. |
 | Python adapters | 11 passed: pointer/voice, scrcpy golden vectors, startup/ready, backpressure/failure/cleanup; реальные loopback sockets, внешнее устройство заменено. |
 | FTM adapter | 4 passed: нормализация настоящим parser spatial-fusion, survey, covariance, boot clocks и дубликаты. |
 | JavaScript scene client | 7 passed на Node 24.22.3: CAS, subscriptions, schematic/metric separation, dimensionality, frame guard и aim-point translation. |
@@ -19,7 +19,7 @@
 | CAD зазоры | Ноль статических пересечений выше 0,001 мм³, ход всех клавиш 0/0,15/0,35 мм, световоды, carrier datum и сквозной проход 5 винтов. |
 | BOM / Excel | JSON/CSV/XLSX согласованы, формулы пересчитаны: 11 321 RSD base / 12 211 с компасом. Сценарии количества/доставки/компаса проверены. |
 
-Всего в перечисленных Python-группах **102 теста**, отдельно **7 JavaScript-тестов и 6 C executables**. Это числа программных сценариев, а не измерений устройства. Итоговые hashes исходников и результаты находятся в `docs/validation/final-tests.json`; сборки и их 31 входной hash — в `firmware/validation.json`.
+Всего в перечисленных Python-группах **105 тестов**, отдельно **7 JavaScript-тестов и 6 C executables**. Это числа программных сценариев, а не измерений устройства. Итоговые hashes исходников и результаты находятся в `docs/validation/final-tests.json`; сборки и их 31 входной hash — в `firmware/validation.json`.
 
 Нормальная прошивка:
 

@@ -2,6 +2,18 @@
 
 Проверенная программная среда: Home Assistant **2026.11.2**, Python **3.14.10**, zigpy **2.4.1**, zha **2.4.3**, zha-quirks **2.4.1**. Это custom integration и quirk; они ещё не включены в upstream HA/ZHA. На других версиях сначала проверяется совместимость API. Рабочая конфигурация HA этой сборкой не изменялась.
 
+## Общая сцена без пульта
+
+Ресурс комнаты может запускаться самостоятельно, без зарегистрированного пульта и без Zigbee-координатора. Скопировать только custom integration, подготовить `spatial_scene.json` и файл настроек по `examples/scene-only.example.json`:
+
+```json
+{"scene_only": true, "scene_file": "spatial_scene.json", "remotes": [], "targets": []}
+```
+
+Добавить интеграцию через UI и указать относительное имя этого файла. Она публикует те же `spatial_scene/get`, `replace`, `subscribe`, `nearby`, сохраняет ревизии и расширения. В этом режиме нет рабочих очередей пультов и подписок на радио/изменения устройств. Смешивание `scene_only` с непустыми remotes/targets отклоняется. Жёсткая зависимость — WebSocket API HA; ZHA загружается раньше только если он настроен.
+
+Полная схема и физические системы координат универсальны. Ограничения experimental pointing на общий root Z-up относятся только к алгоритму пульта. Для подключения FloorHouse доступны [JavaScript-клиент](../clients/README.md) и [контракт сцены](../docs/scene-api.md). Интеграция ещё не добавлена в существующий интерфейс редактора; его YAML round-trip/persistence adapter должен сохранять существующий источник данных.
+
 ## Подготовка частной конфигурации
 
 1. Скопировать каталог `custom_components/smart_remote_v2` в `/config/custom_components/`. Скопировать `zha_quirks/smart_remote_v2.py` в `/config/zha_quirks/`.
