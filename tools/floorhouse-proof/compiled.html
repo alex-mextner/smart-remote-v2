@@ -13,6 +13,7 @@ let scene={schema_version:1,scene_id:sceneId,revision:1,units:'m',root_frame_id:
 const config={type:'custom:floorhouse-card',id:'synthetic-card',scene_id:sceneId,title:'Синтетическая комната',cell_px:40,
   extension:{keep:'card'},floors:[{id:'floor',name:'Этаж',rooms:[{id:'room',name:'Комната',x:0,y:0,w:5,h:4}],
     objects:[{type:'plant',x:1,y:1,w:1,h:1,scene_object_id:id,future_field:'keep'}]}]};
+let savedConfig=structuredClone(config);
 const card=document.querySelector('floorhouse-card'), callbacks=new Set(), requests=[];
 const hass={states:{},user:{is_admin:true},connection:{subscribeMessage:async(cb,msg)=>{
   if(msg.type==='spatial_scene/subscribe')callbacks.add(cb);
@@ -27,10 +28,10 @@ async callWS(msg) {
    for(const cb of callbacks)cb({scene_id:scene.scene_id,revision:scene.revision});
    return structuredClone(scene);
  }
- if(msg.type==='lovelace/config')return {views:[{cards:[structuredClone(config)]}]};
- if(msg.type==='lovelace/config/save')throw Error('Shared-only drag attempted a dashboard write');
+ if(msg.type==='lovelace/config')return {views:[{cards:[structuredClone(savedConfig)]}]};
+ if(msg.type==='lovelace/config/save'){if(window.fixture.failNext){window.fixture.failNext=false;throw Error('Fixture save failure');}savedConfig=structuredClone(msg.config.views[0].cards[0]);return {}; }
  return [];
 }};
 card.setConfig(config);card.hass=hass;
-window.fixture={scene:()=>structuredClone(scene),config,requests};
+window.fixture={scene:()=>structuredClone(scene),config,requests,saved:()=>structuredClone(savedConfig)};
 </script></html>

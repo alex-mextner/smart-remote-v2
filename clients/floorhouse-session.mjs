@@ -1,17 +1,22 @@
 import {SpatialSceneClient, withMetricPosition, withSchematic} from './spatial-scene-client.mjs';
 
+import {inventoryEdit} from './floorhouse-inventory.mjs';
+
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const clone = value => structuredClone(value);
 
 export function applyEdit(scene, edit) {
-  return edit.mode === 'schematic'
-    ? withSchematic(scene, edit.id, edit.layout)
-    : withMetricPosition(scene, edit.id, edit.position, edit.measurement);
+  if (edit.mode === 'schematic') return withSchematic(scene, edit.id, edit.layout);
+  if (edit.mode === 'metric') return withMetricPosition(scene, edit.id, edit.position, edit.measurement);
+  return inventoryEdit(scene, edit);
 }
 
 function target(scene, edit) {
-  return edit.mode === 'schematic' ? scene.schematic?.[edit.id] :
-    scene.objects.find(row => row.id === edit.id)?.metric;
+  const row = scene.objects.find(object => object.id === edit.id);
+  if (edit.mode === 'schematic') return scene.schematic?.[edit.id];
+  if (edit.mode === 'metric') return row?.metric;
+  if (edit.mode === 'rename') return row?.label;
+  return [row, scene.schematic?.[edit.id]];
 }
 
 export class FloorhouseSession {
@@ -52,6 +57,7 @@ export class FloorhouseSession {
       const working = draft.ops.reduce(applyEdit, draft.base);
       this.base = draft.base;
       this.ops = draft.ops;
+      this.attempted = draft.attempted;
       this.working = working;
       this.latest = current;
     }
@@ -83,15 +89,28 @@ export class FloorhouseSession {
   }
   persist() {
     if (!this.ops.length) this.storage?.removeItem(this.key);
-    else this.storage?.setItem(this.key, JSON.stringify({base:this.base, ops:this.ops}));
+    else this.storage?.setItem(this.key, JSON.stringify({base:this.base, ops:this.ops, attempted:this.attempted}));
   }
   rebase() {
     let old = this.base, next = this.latest;
-    for (const edit of this.ops) {
-      if (!same(target(old, edit), target(next, edit))) throw new Error('Геометрия этого объекта изменилась. Сверьте черновик с опубликованной сценой');
-      old = applyEdit(old, edit);
-      next = applyEdit(next, edit);
+    const attempted = this.ops.slice(0, this.attempted || 0);
+    const submitted = attempted.reduce(applyEdit, old);
+    const accepted = next.revision > old.revision && attempted.every(edit => same(target(submitted, edit), target(next, edit)));
+    const pending = accepted ? this.ops.slice(attempted.length) : this.ops;
+    if (accepted) old = submitted;
+    const remaining = [];
+    for (const edit of pending) {
+      const applied = applyEdit(old, edit);
+      const current = target(next, edit);
+      if (!same(target(applied, edit), current)) {
+        if (!same(target(old, edit), current)) throw new Error('Объект изменился. Сверьте черновик с опубликованной сценой');
+        next = applyEdit(next, edit);
+        remaining.push(edit);
+      }
+      old = applied;
     }
+    this.attempted = 0;
+    this.ops = remaining;
     this.working = next;
     this.base = this.latest;
     this.persist();
@@ -99,6 +118,7 @@ export class FloorhouseSession {
   }
   discard() {
     if (this.saving) throw new Error('Сохранение ещё выполняется');
+    this.attempted = 0;
     this.ops = [];
     this.working = this.base = this.latest;
     this.persist();
@@ -108,11 +128,14 @@ export class FloorhouseSession {
     if (this.saving || !this.ops.length) return;
     if (this.base.revision !== this.latest.revision) throw new Error('Проверьте новую ревизию перед сохранением');
     const count = this.ops.length, generation = this.generation;
+    this.attempted = count;
+    this.persist();
     this.saving = true;
     this.notify();
     try {
       const saved = await this.client.replace(this.working);
       if (generation !== this.generation) return;
+      this.attempted = 0;
       this.ops = this.ops.slice(count);
       this.base = saved;
       if (this.latest.revision <= saved.revision) this.latest = saved;

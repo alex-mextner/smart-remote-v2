@@ -66,3 +66,35 @@ test('draft hydrates on first accepted GET even when subscribe refresh supersede
   assert.equal(s.working.schematic[id].x,77);
   assert.equal(s.ops.length,1);
 });
+test('reload reconciles committed multi-edit prefix and retains the unpublished tail', async()=>{
+  const f=fixture(), s=f.make(); await s.open();
+  const item='object:fixture';
+  s.stage({mode:'create', id:item, kind:'plant', label:'A'});
+  s.stage({mode:'rename', id:item, label:'B'});
+  const replace=s.client.replace.bind(s.client);
+  let release;
+  f.wait=new Promise(resolve=>{release=resolve;});
+  s.client.replace=async scene=>{await replace(scene);throw Error('lost reply');};
+  const saving=s.save();
+  s.stage({mode:'rename', id:item, label:'C'});
+  release();await assert.rejects(saving,/lost reply/);await s.close();
+  const restored=f.make();await restored.open();restored.rebase();
+  assert.equal(restored.ops.length,1);
+  assert.equal(restored.working.objects.find(row=>row.id===item).label,'C');
+  await restored.save();
+  assert.equal(f.scene.objects.find(row=>row.id===item).label,'C');
+});
+test('LAN crypto fallback produces v4 identities; reference updates preserve presentation fields',async()=>{
+  const {newSharedObjectId,objectAppearances,bindAppearance,confirmBindingTargets}=await import('./floorhouse-inventory.mjs');
+  const {webcrypto}=await import('node:crypto');
+  const random={getRandomValues:array=>webcrypto.getRandomValues(array)};
+  const uuid=()=>newSharedObjectId(random);
+  assert.match(uuid(),/^object:[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
+  assert.notEqual(uuid(),uuid());
+  const card={floors:[{id:'floor',name:'F',objects:[{type:'plant',x:2,y:4,passthrough:{extension:13}}]}]};
+  const linked=bindAppearance(card,objectAppearances(card)[0],id);
+  assert.throws(()=>confirmBindingTargets(card,linked,{objects:[]}));
+  confirmBindingTargets(card,linked,input());
+  const detached=bindAppearance(linked,objectAppearances(linked)[0],null);
+  assert.deepEqual(detached,card);
+});

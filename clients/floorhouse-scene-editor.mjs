@@ -1,3 +1,5 @@
+import {InventoryPanel} from './floorhouse-inventory-panel.mjs';
+import {newBindingIds, confirmBindingTargets} from './floorhouse-inventory.mjs';
 import {FloorhouseSession} from './floorhouse-session.mjs';
 
 const template = document.createElement('template');
@@ -12,6 +14,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:12em;overflow:auto}
 </style>
 <section><h3>Общая сцена</h3><output id="status" role="status">Загрузка…</output>
 <div class="row"><label>Объект<select id="object"></select></label><label>Режим<select id="mode"><option value="schematic">План</option><option value="metric">Измерения</option></select></label></div>
+<div id="inventory"></div>
 <form id="form"><div id="fields" class="fields"></div><div class="pad" id="pad"><button type="button" class="handle">Переместить</button></div>
 <button>В черновик</button></form>
 <div class="row"><button id="save">Сохранить сцену</button><button id="merge">Сверить ревизии</button><button id="discard">Отбросить черновик</button></div>
@@ -34,7 +37,8 @@ export class FloorhouseSceneEditor extends HTMLElement {
     super();
     this.attachShadow({mode:'open'}).append(template.content.cloneNode(true));
     this.$ = id => this.shadowRoot.getElementById(id);
-    this.$('object').onchange = () => {this.invalidateQuery(); this.fields();};
+    this.inventory = new InventoryPanel(this,this.$('inventory'));
+    this.$('object').onchange = () => {this.invalidateQuery(); this.fields(); this.inventory.selectionChanged();};
     this.$('radius').oninput = () => this.invalidateQuery();
     this.$('mode').onchange = () => this.fields();
     this.$('form').onsubmit = event => {event.preventDefault(); this.run(() => this.stage());};
@@ -52,6 +56,7 @@ export class FloorhouseSceneEditor extends HTMLElement {
       if (this.isConnected) this.connect();
     }
     this.permissions();
+    this.inventory.sync();
   }
   connectedCallback() { this.connect(); }
   disconnectedCallback() { this.stop(); }
@@ -116,6 +121,7 @@ export class FloorhouseSceneEditor extends HTMLElement {
     const key = JSON.stringify([select.value,s.base.revision,s.ops.length]);
     if (this.fieldsKey !== key) { this.fieldsKey=key; this.fields(); }
     this.permissions();
+    this.inventory.sync();
   }
   fields() {
     const scene = this.session?.working, row = scene?.objects.find(o=>o.id===this.$('object').value);
@@ -186,8 +192,10 @@ export class FloorhouseSceneEditor extends HTMLElement {
     const {cardId,dashboard}=this.session;
     this.dispatchEvent(new CustomEvent('floorhouse-scene-draft',{detail:{scene,cardId,dashboard}}));
   }
-  startObjectDrag(event, id, cell) {
-    const s=this.session, layout=s?.working?.schematic?.[id];
+  startObjectDrag(event, id, cell, appearance) {
+    const s=this.session;
+    if (!s?.working?.objects.some(row=>row.id===id)) return false;
+    const layout=s.working.schematic?.[id] ?? appearance;
     if (!layout || !this._context?.hass.user?.is_admin || !(cell>0)) return false;
     if (event.button !== 0) return false;
     event.preventDefault();
@@ -216,7 +224,7 @@ export class FloorhouseSceneEditor extends HTMLElement {
       stop();
       if(s.working!==base) return;
       const point=values(e);
-      if(point.x!==layout.x || point.y!==layout.y) this.run(()=>s.stage({mode:'schematic',id,layout:point}));
+      if(point.x!==layout.x || point.y!==layout.y) this.run(()=>s.stage({mode:'schematic',id,layout:base.schematic?.[id] ? point : {...layout,...point}}));
     };
     const cancel=e=>{if(e.pointerId===event.pointerId) stop();};
     this.endPlanDrag=stop;
@@ -225,6 +233,15 @@ export class FloorhouseSceneEditor extends HTMLElement {
     document.addEventListener('pointercancel',cancel);
     return true;
   }
+  async validateBindingSave(before, after) {
+    if (!newBindingIds(before,after).length) return;
+    const session = this.session;
+    if (!session) throw new Error('Проверьте соединение с общей сценой перед сохранением привязки');
+    const fresh = await session.client.get();
+    if (this.session !== session || fresh.scene_id !== session.sceneId) throw new Error('Карточка сменилась');
+    confirmBindingTargets(before,after,session.latest.revision > fresh.revision ? session.latest : fresh);
+  }
+  openInventory(floorId,index) { this.inventory.open(floorId,index); }
   async saveDraft() {
     const s=this.session;
     if (!s?.ops.length) return false;

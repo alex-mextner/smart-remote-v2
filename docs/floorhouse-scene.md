@@ -23,3 +23,11 @@ Use this bindings file for a scene provider without a remote or ZHA:
 5. For rollback, unload, export the latest YAML to a legacy JSON scene, back up the authority marker and restore the private legacy durable file with that exact latest scene. Reconfigure `scene_file` and reload. Never point a legacy integration at an old seed over a newer canonical scene.
 
 The browser client uses the existing authenticated HA session. Raw geometry and private sensor bindings stay on the installation. The synthetic browser harness exercises wide and narrow layouts from `tools/floorhouse-proof`.
+
+## Shared objects and plan appearances
+
+In the native editor choose **+ Общий объект**, enter a name and type, create the object and save the scene. It then appears in authenticated scene reads. Nearby searches include objects with relevant measured positions. A fresh object has no measurements. The permanent ID survives renames. A remote can still use its explicitly configured short display label.
+
+The furniture and light palette adds appearances to this card. Select an appearance and an already published shared object, choose **Связать в черновике карточки**, then save the card. If the dashboard write fails, recover the card draft and retry. The published object remains available under the same ID. The original YAML coordinates and unknown extension fields survive binding and detachment.
+
+Renaming a shared object updates its name on linked appearances. **Убрать с плана** removes one appearance. Detaching keeps the local appearance and its YAML data. To remove the actual object, first detach and save this card, then confirm deletion in the inventory and save the scene. A configured remote target blocks deletion. Another card still referencing an externally removed object displays its saved fallback and identifies the missing link.

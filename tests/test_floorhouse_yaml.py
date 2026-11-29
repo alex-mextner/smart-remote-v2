@@ -46,6 +46,32 @@ class FloorhouseYamlTests(IsolatedAsyncioTestCase):
         self.assertEqual(self.radio, [])
         self.assertEqual(self.calls, [])
 
+    async def test_inventory_add_measure_and_protect_active_remote_target(self):
+        from custom_components.smart_remote_v2.runtime import Runtime
+        runtime = Runtime(self.hass, self.config, self.seed, self.storage)
+        self.runtimes.append(runtime)
+        await runtime.start()
+        next_scene = runtime.scene.snapshot()
+        item = {"id": "plant:added", "label": "New plant", "kind": "plant", "capabilities": []}
+        next_scene["objects"].append(item)
+        saved = await runtime.replace_scene(next_scene, next_scene["revision"])
+        self.assertIn(item, saved["objects"])
+        nearby = lambda: [row["id"] for row in runtime.scene.nearby([0, 0], 10, "world", "plant")]
+        self.assertNotIn(item["id"], nearby())
+        provenance = next(obj["metric"]["provenance"] for obj in next_scene["objects"] if obj.get("metric"))
+        item["metric"] = {"frame_id":"world", "position_m":[1, 1], "accuracy_m":0.1, "provenance":provenance}
+        next_scene["revision"] = saved["revision"]
+        saved = await runtime.replace_scene(next_scene, saved["revision"])
+        self.assertIn(item["id"], nearby())
+        candidate = copy.deepcopy(saved)
+        bound = next(iter(runtime.bindings.values())).object_id
+        candidate["objects"] = [row for row in candidate["objects"] if row["id"] != bound]
+        candidate.get("schematic", {}).pop(bound, None)
+        with self.assertRaisesRegex(ValueError, "configured target"):
+            await runtime.replace_scene(candidate, saved["revision"])
+        self.assertEqual(runtime.scene.snapshot(), saved)
+        self.assertFalse(self.calls)
+
     async def test_external_drift_and_failed_write_preserve_published_scene(self):
         self.configure_yaml()
         await async_setup_entry(self.hass, self.entry)
