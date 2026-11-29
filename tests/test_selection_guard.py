@@ -247,6 +247,51 @@ class SelectionGuardTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("voice_presses", await self.storage.async_load())
         self.assertFalse(self.calls)
 
+    async def test_new_voice_target_closes_original_before_start_and_rejects_late_release(self):
+        other = "00:11:22:33:44:55:66:88"
+        cfg = copy.deepcopy(self.config)
+        cfg["remotes"].append({"ieee":other})
+        rt = await self.boot(config=cfg)
+        object_a, object_b = rt.bindings[1].object_id, rt.bindings[2].object_id
+        edges = []
+        for event in ("start","stop"):
+            for target in (object_a, object_b):
+                def consume(message, event=event, target=target):
+                    if message.data["object_id"] == target:
+                        edges.append((message.data["ieee"],target,event,message.data["press_id"]))
+                self.hass.bus.async_listen("smart_remote_v2_voice_"+event, consume)
+        for packet in (
+            wire.Packet(1,4,SESSION,0,0,0,24,0,1,0,5000,1),
+            wire.Packet(1,1,SESSION,1,rt.scene.revision,1,8,0,0,0,1000,10),
+        ):
+            self.hass.bus.async_fire("zha_event", {"device_ieee":other, "endpoint_id":1,
+                "cluster_id":0xfc31, "command":"smart_remote_intent",
+                "args":{"payload":wire.encode(packet).hex()}})
+        await self.until(lambda:other in rt.voice_presses)
+        other_press = rt.voice_presses[other]
+        intent = lambda action, slot, seq: fixtures.RuntimeRegressions.intent(
+            self, rt, action, slot=slot, sequence=seq)
+        await intent(8,1,10)
+        a = rt.voice_presses[IEEE].press_id
+        await intent(8,2,12)
+        b = rt.voice_presses[IEEE].press_id
+        self.emit(wire.Packet(1,1,SESSION,11,rt.scene.revision,1,9,0,0,0,1000,110))
+        await intent(9,2,13)
+        self.assertEqual([edge[1:] for edge in edges if edge[0]==IEEE],
+                         [(object_a,"start",a),(object_a,"stop",a),(object_b,"start",b),(object_b,"stop",b)])
+        self.assertEqual(rt.voice_presses[other],other_press)
+        await intent(8,1,14)
+        rt.config["voice_stop_service"]={"domain":"script","service":"synthetic"}
+        with patch.object(rt, "configured_service", side_effect=OSError("fixture stop failure")):
+            await intent(8,2,15)
+        self.assertNotIn(IEEE,rt.voice_presses)
+        self.assertEqual(self.frames(2)[-1].x,2)
+        self.assertEqual([edge[1:3] for edge in edges if edge[0]==IEEE][-2:],
+                         [(object_a,"start"),(object_a,"stop")])
+        self.assertEqual(rt.voice_presses[other],other_press)
+        rt.config.pop("voice_stop_service")
+        self.assertFalse(self.calls)
+
     async def test_automatic_selection_carries_epoch_and_source_uptime(self):
         rt,pose=await self.pointing()
         rt.pose(IEEE,dict(pose))

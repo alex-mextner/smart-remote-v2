@@ -542,6 +542,16 @@ class Runtime:
         else:
             data = dict(a.data, ieee=i)
             if a.event == "voice_start":
+                previous = self.voice_presses.get(i)
+                if previous is not None:
+                    try:
+                        await self.close_voice_press(i, previous)
+                    except Exception:
+                        self.diagnostic(i, "voice_handoff_stop_failed")
+                        raise
+                    self.guard_storage()
+                    if p.scene_revision != self.scene.revision or (time.monotonic() - received) * 1000 > p.ttl_ms:
+                        raise ValueError("new voice press expired or scene changed during handoff")
                 press_id = f"{i.replace(':', '')}_{p.session:08x}_{p.sequence:08x}"
                 self.voice_presses[i] = VoicePress(p.session, p.scene_revision, p.target_slot, t.object_id, press_id, p.uptime_ms)
                 data["press_id"] = press_id
