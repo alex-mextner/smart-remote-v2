@@ -173,9 +173,13 @@ async def stream_voice(remote, open_capture, stopped, *, max_seconds=MAX_SECONDS
                 release.cancel()
                 await asyncio.gather(task, release, return_exceptions=True)
 
+    deadline = asyncio.timeout(max_seconds)
     try:
-        async with asyncio.timeout(max_seconds):
+        async with deadline:
             await session()
+    except TimeoutError:
+        if not deadline.expired():
+            raise
     finally:
         remote.disconnect()
 

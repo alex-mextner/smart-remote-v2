@@ -1,6 +1,7 @@
 #include "radio.h"
 #include "pose.h"
 #include "esp_zigbee_core.h"
+#include "zboss_api.h"
 #include "ha/esp_zigbee_ha_standard.h"
 #include "esp_timer.h"
 #include "esp_pm.h"
@@ -13,6 +14,7 @@
 #define EP 1
 #define CLUSTER 0xfc31
 static _Atomic uint32_t generation;
+static bool tc_rejoin_pending;
 typedef struct {
     uint8_t cmd, size, bytes[66];
     uint32_t received, generation;
@@ -93,6 +95,20 @@ bool radio_pose(uint32_t expected, uint32_t session, uint32_t seq, const float q
     return transmit(expected, 3, bytes, POSE_BYTES);
 }
 static void steer(uint8_t mode) { esp_zb_bdb_start_top_level_commissioning(mode); }
+static void retry_tc_rejoin(uint8_t param) {
+    (void)param;
+    if (!tc_rejoin_pending)
+        return;
+    tc_rejoin_pending = false;
+    if (!(radio_generation() & 1u))
+        // This callback runs on the Zigbee scheduler. Zero requests automatic
+        // buffer allocation from the pinned public ZBOSS 1.6.4 API.
+        zb_bdb_initiate_tc_rejoin(0);
+}
+static void cancel_tc_rejoin(void) {
+    tc_rejoin_pending = false;
+    esp_zb_scheduler_alarm_cancel(retry_tc_rejoin, 0);
+}
 void esp_zb_app_signal_handler(esp_zb_app_signal_t *s) {
     switch (*s->p_app_signal) {
     case ESP_ZB_ZDO_SIGNAL_SKIP_STARTUP:
@@ -100,12 +116,15 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *s) {
         break;
     case ESP_ZB_BDB_SIGNAL_DEVICE_FIRST_START:
     case ESP_ZB_BDB_SIGNAL_DEVICE_REBOOT:
-        if (s->esp_err_status == ESP_OK && !esp_zb_bdb_is_factory_new())
+        if (s->esp_err_status == ESP_OK && !esp_zb_bdb_is_factory_new()) {
+            cancel_tc_rejoin();
             record_link(true);
-        else
+        } else
             esp_zb_scheduler_alarm(steer, ESP_ZB_BDB_MODE_NETWORK_STEERING, 1000);
         break;
     case ESP_ZB_BDB_SIGNAL_STEERING:
+        // Steering has its own retry path; do not run two recovery procedures.
+        cancel_tc_rejoin();
         record_link(s->esp_err_status == ESP_OK);
         if (s->esp_err_status != ESP_OK)
             esp_zb_scheduler_alarm(steer, ESP_ZB_BDB_MODE_NETWORK_STEERING, 3000);
@@ -114,10 +133,20 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *s) {
         esp_zb_sleep_now();
         break;
     case ESP_ZB_BDB_SIGNAL_TC_REJOIN_DONE:
+        cancel_tc_rejoin();
         record_link(s->esp_err_status == ESP_OK);
+        if (s->esp_err_status != ESP_OK) {
+            tc_rejoin_pending = true;
+            esp_zb_scheduler_alarm(retry_tc_rejoin, 0, 3000);
+        }
+        break;
+    case ESP_ZB_ZDO_SIGNAL_LEAVE:
+        if (s->esp_err_status == ESP_OK) {
+            cancel_tc_rejoin();
+            record_link(false);
+        }
         break;
     case ESP_ZB_NWK_SIGNAL_NO_ACTIVE_LINKS_LEFT:
-    case ESP_ZB_ZDO_SIGNAL_LEAVE:
         if (s->esp_err_status == ESP_OK)
             record_link(false);
         break;

@@ -34,7 +34,11 @@ static text_snapshot_t text_staging;
 static uint16_t page_slot;
 static bool page_ready;
 static int ui_width, ui_height;
-static target_t last_recipient, held_target;
+static target_t last_recipient, held_target, voice_target;
+static bool voice_active, voice_stop_pending;
+static uint32_t voice_stop_attempt;
+static bool scene_conflict, recovery_timing, recovery_armed;
+static uint32_t recovery_started;
 static uint8_t held, raw_keys, chosen;
 static uint32_t raw_since, back_since;
 static bool back_menu, picker, scroll_mode, browser_active, ring,
@@ -68,7 +72,10 @@ static void describe(void) {
         else
             lv_obj_add_flag(swatches[i], LV_OBJ_FLAG_HIDDEN);
     }
-    lv_label_set_text(footer, plant_pages && !picker     ? "<       Info       >"
+    lv_label_set_text(footer, scene_conflict && !link_state.ready
+                                  ? (recovery_armed ? "Release all buttons to resync"
+                                                    : "Hold Back + Voice 3s to resync")
+                              : plant_pages && !picker     ? "<       Info       >"
                               : picker                   ? "Tap left / right to choose"
                               : allowed(g.target, COLOR) ? ""
                               : allowed(g.target, MUTE) ? (browser_active ? "Unmute         Pointer"
@@ -76,6 +83,16 @@ static void describe(void) {
                                                         : "Target menu: hold Back");
 }
 static void send_action(target_t target, enum action a, int x, int y) {
+    bool retrying_stop = a == VOICE_STOP && voice_stop_pending;
+    if (a == VOICE_STOP) {
+        if (!voice_active)
+            return;
+        // End only the original press, even if the host has changed its scene.
+        target = voice_target;
+        voice_stop_pending = true;
+        voice_stop_attempt = now_ms();
+    } else if (a == VOICE_START && voice_active)
+        return;
     if (a == VOLUME && target.kind == 2) {
         a = x > 0 ? UP : DOWN;
         x = 0;
@@ -92,11 +109,18 @@ static void send_action(target_t target, enum action a, int x, int y) {
     if (seq == UINT32_MAX)
         esp_restart();
     packet_t f = {1, session, ++seq, target.revision, target.slot, a, 0, x, y, ttl, now_ms()};
-    if (a != POINTER && a != SCROLL) {
+    if (a != POINTER && a != SCROLL && !retrying_stop) {
         board_click();
         haptic_time = now_ms();
     }
     if (radio_send(link_state.generation, &f)) {
+        if (a == VOICE_START) {
+            voice_target = target;
+            voice_active = true;
+        } else if (a == VOICE_STOP) {
+            voice_active = voice_stop_pending = false;
+            voice_target = (target_t){0};
+        }
         last_sent = f.sequence;
         last_recipient = target;
 
@@ -122,6 +146,9 @@ static void apply_scene(void) {
             confirm_pending = true;
         return;
     }
+    if (voice_active)
+        send_action(voice_target, VOICE_STOP, 0, 0);
+    scene_conflict = recovery_timing = recovery_armed = false;
     pending_selection.slot = 0;
     confirm_pending = true;
     uint16_t old_slot = g.target.slot;
@@ -172,10 +199,18 @@ static void controls(uint32_t now) {
         }
         if (cmd == 2) {
             if (link_accepts_manifest(&link_state) && age < 10000 &&
-                scene_part(&staging, session, bytes, n, now) &&
-                (staging.map.revision > active.revision ||
-                 (staging.map.revision == active.revision && scene_crc(&active) == staging.crc)))
-                apply_scene();
+                scene_part(&staging, session, bytes, n, now)) {
+                if (staging.map.revision > active.revision ||
+                    (staging.map.revision == active.revision && scene_crc(&active) == staging.crc))
+                    apply_scene();
+                else if (!link_state.ready) {
+                    // A restored gateway cannot authorize a revision rollback in
+                    // this boot session. Require an explicit fresh handshake.
+                    scene_conflict = true;
+                    status_text = "Scene revision conflict";
+                    describe();
+                }
+            }
             continue;
         }
         packet_t f;
@@ -499,6 +534,38 @@ static void list_interaction(lv_event_t *ev) {
         link_state.ignore_touch = false;
     }
 }
+static void recover_scene(uint32_t now) {
+    if (link_state.ready || !scene_conflict || physical_fault) {
+        bool was_armed = recovery_armed;
+        recovery_timing = recovery_armed = false;
+        if (was_armed && scene_conflict && !link_state.ready) {
+            status_text = "Scene revision conflict";
+            describe();
+        }
+        return;
+    }
+    if (recovery_armed) {
+        // Wait for both the raw and debounced all-up state. A failed I2C read
+        // cannot masquerade as a release; no commissioning chord survives reboot.
+        if (!raw_keys && !held && !g.touch && !link_state.ignore_touch) {
+            recovery_armed = false;
+            esp_restart();
+        }
+    } else if (raw_keys == (1u | 4u) && held == (1u | 4u) &&
+               !g.touch && !link_state.ignore_touch) { // Back + Voice, no extra key.
+        if (!recovery_timing) {
+            recovery_timing = true;
+            recovery_started = now;
+        }
+        if (now - recovery_started >= 3000) {
+            recovery_timing = false;
+            recovery_armed = true;
+            status_text = "Resync requested";
+            describe();
+        }
+    } else
+        recovery_timing = false;
+}
 static void poll(lv_timer_t *timer) {
     (void)timer;
     uint32_t now = now_ms();
@@ -508,11 +575,16 @@ static void poll(lv_timer_t *timer) {
         link_state.ignore_touch = link_state.ignore_touch || g.touch;
         g = (gesture_t){.emit = send_action, .target.slot = g.target.slot};
         staging = (staging_t){0};
+        scene_conflict = recovery_timing = recovery_armed = false;
         pending_selection.slot = 0;
         confirm_pending = picker = browser_active = page_ready = ring = false;
         text_staging = (text_snapshot_t){0};
         measured[0] = document[0] = 0;
         held_target = last_recipient = (target_t){0};
+        // An accepted reconnect HELLO closes the host's original press. A STOP
+        // from the invalidated radio generation must not leak into the new link.
+        voice_active = voice_stop_pending = false;
+        voice_target = (target_t){0};
         last_sent = last_ack = find_until = 0;
         last_hello = now - 2000;
         status_text = (link_state.generation & 1u) ? "Syncing targets" : "Waiting for Zigbee";
@@ -520,6 +592,9 @@ static void poll(lv_timer_t *timer) {
     }
     controls(now);
     update_keys(now);
+    recover_scene(now);
+    if (voice_stop_pending && now - voice_stop_attempt >= 50)
+        send_action(voice_target, VOICE_STOP, 0, 0);
     beacon_enable(!(raw_keys & 16) && !g.side && (link_state.generation & 1u));
     motion(now);
     side_tick(&g, (raw_keys & 16) != 0, now);

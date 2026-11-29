@@ -33,7 +33,11 @@ def verify(browser, width, output):
     assert moved["schematic"]["plant:fern"]["x"] == original["schematic"]["plant:fern"]["x"]+1
     page.screenshot(path=output/f"schematic-{width}.png")
     page.locator("#mode").select_option("metric")
+    timestamp = page.locator('[name="timestamp"]')
+    acquired_at = timestamp.input_value()
     page.locator('[name="X"]').fill("2.75")
+    expect(timestamp).to_have_value("")
+    timestamp.fill(acquired_at)
     page.get_by_role("button", name="В черновик").click()
     save.click()
     expect(save).to_be_disabled()
@@ -63,6 +67,73 @@ def verify(browser, width, output):
     page.close()
 
 
+def verify_context(browser):
+    page = browser.new_page()
+    page.goto(url)
+    expect(page.locator("#status")).to_contain_text("Ревизия")
+    page.evaluate("fixture.configure({cardId: ''})")
+    expect(page.locator("#status")).to_contain_text("идентификаторы")
+    page.evaluate("fixture.configure({})")
+    expect(page.locator("#status")).to_contain_text("Ревизия")
+    page.close()
+
+
+def verify_tab_drafts(browser):
+    context = browser.new_context()
+    first = context.new_page()
+    second = context.new_page()
+    first.goto(url)
+    expect(first.locator("#status")).to_contain_text("Ревизия")
+    first.locator("#object").select_option("plant:fern")
+    first.locator('[name="x"]').fill("66")
+    first.get_by_role("button", name="В черновик").click()
+    second.goto(url)
+    expect(second.locator("#status")).to_contain_text("Ревизия")
+    expect(second.locator("#status")).not_to_contain_text("Есть правки")
+    second.locator("#object").select_option("plant:fern")
+    second.locator('[name="x"]').fill("77")
+    second.get_by_role("button", name="В черновик").click()
+    second.locator("#discard").click()
+
+    first.reload()
+    expect(first.locator("#status")).to_contain_text("Есть правки")
+    first.locator("#object").select_option("plant:palm")
+    first.locator("#object").select_option("plant:fern")
+    expect(first.locator('[name="x"]')).to_have_value("66")
+
+    second.evaluate("""() => {
+        const editor = document.querySelector('floorhouse-scene-editor');
+        localStorage.setItem(editor.session.key, JSON.stringify({
+            base: editor.session.base,
+            ops: [{mode: 'schematic', id: 'plant:fern', layout: {x: 88}}]
+        }));
+    }""")
+    second.reload()
+    expect(second.locator("#status")).not_to_contain_text("Есть правки")
+    second.get_by_role("button", name="Восстановить старый черновик").click()
+    expect(second.locator("#status")).to_contain_text("Есть правки")
+    second.locator("#object").select_option("plant:palm")
+    second.locator("#object").select_option("plant:fern")
+    expect(second.locator('[name="x"]')).to_have_value("88")
+    assert second.evaluate("localStorage.getItem(document.querySelector('floorhouse-scene-editor').session.key).includes('88')")
+
+    second.evaluate("""() => {
+        const {key} = document.querySelector('floorhouse-scene-editor').session;
+        sessionStorage.setItem(key, 'obsolete {draft');
+    }""")
+    second.reload()
+    expect(second.locator("#status")).to_contain_text("Показана опубликованная сцена")
+    assert second.evaluate("""() => {
+        const {key} = document.querySelector('floorhouse-scene-editor').session;
+        return sessionStorage.getItem(key + ':rejected') === 'obsolete {draft';
+    }""")
+    second.locator("#object").select_option("plant:fern")
+    second.locator('[name="x"]').fill("99")
+    second.get_by_role("button", name="В черновик").click()
+    expect(second.locator("#status")).to_contain_text("Есть правки")
+    context.close()
+
+
 def main(log):
     global url
     parser=argparse.ArgumentParser()
@@ -74,6 +145,9 @@ def main(log):
         Thread(target=server.serve_forever,daemon=True).start()
         with sync_playwright() as playwright:
             browser=playwright.chromium.launch(executable_path=shutil.which("chromium") or shutil.which("google-chrome"))
+            log(f"Chromium version {browser.version}")
+            verify_context(browser)
+            verify_tab_drafts(browser)
             for width in (360,1024):
                 log(f"checking synthetic browser at {width}px")
                 verify(browser,width,args.out)

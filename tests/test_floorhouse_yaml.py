@@ -72,6 +72,63 @@ class FloorhouseYamlTests(IsolatedAsyncioTestCase):
         self.assertEqual(runtime.scene.snapshot(), saved)
         self.assertFalse(self.calls)
 
+    async def test_size_rejection_keeps_yaml_checkpoint_and_accepts_next_valid_edit(self):
+        from custom_components.smart_remote_v2.scene_yaml import LIMIT, SceneYamlTooLarge
+        self.configure_yaml()
+        await async_setup_entry(self.hass, self.entry)
+        runtime = self.hass.data[DOMAIN]
+        before = runtime.scene.snapshot()
+        yaml_bytes = self.path.read_bytes()
+        durable = Path(self.hass.config.path('.storage', DOMAIN + '_durable.json'))
+        checkpoint_bytes = durable.read_bytes()
+        candidate = dict(before, private_extension="x\n" * 215000)
+        # Accepted by the websocket JSON byte cap but block-style YAML exceeds it.
+        self.assertLess(len(json.dumps(candidate).encode()), LIMIT)
+        with self.assertRaises(SceneYamlTooLarge):
+            await runtime.replace_scene(candidate, before["revision"])
+        self.assertEqual(self.path.read_bytes(), yaml_bytes)
+        self.assertEqual(durable.read_bytes(), checkpoint_bytes)
+        self.assertFalse(runtime.storage.effects_blocked)
+        self.assertEqual(runtime.scene.snapshot(), before)
+        saved = await runtime.replace_scene(before, before["revision"])
+        self.assertEqual(saved["revision"], before["revision"] + 1)
+
+    async def test_busy_external_lock_prevents_write_and_remains_retryable(self):
+        import asyncio
+        import fcntl
+        import threading
+        from custom_components.smart_remote_v2.scene_yaml import SceneYamlBusy
+        self.configure_yaml()
+        await async_setup_entry(self.hass, self.entry)
+        runtime = self.hass.data[DOMAIN]
+        before = runtime.scene.snapshot()
+        yaml_bytes = self.path.read_bytes()
+        with open(str(self.path)+".lock", "a") as external:
+            fcntl.flock(external, fcntl.LOCK_EX)
+            with self.assertRaises(SceneYamlBusy):
+                await asyncio.wait_for(runtime.replace_scene(before, before["revision"]), 1)
+            # Cancel while the real executor is about to encounter the held lock.
+            loop = asyncio.get_running_loop()
+            entered, proceed = asyncio.Event(), threading.Event()
+            original = runtime.storage._save
+            def delayed(value):
+                loop.call_soon_threadsafe(entered.set)
+                if not proceed.wait(2):
+                    raise AssertionError("test worker not released")
+                original(value)
+            with patch.object(runtime.storage, "_save", delayed):
+                task = asyncio.create_task(runtime.replace_scene(before, before["revision"]))
+                await entered.wait()
+                task.cancel()
+                proceed.set()
+                with self.assertRaises(asyncio.CancelledError):
+                    await asyncio.wait_for(task, 1)
+            self.assertFalse(runtime.storage.effects_blocked)
+            self.assertEqual(self.path.read_bytes(), yaml_bytes)
+            self.assertEqual(runtime.scene.snapshot(), before)
+        saved = await runtime.replace_scene(before, before["revision"])
+        self.assertEqual(saved["revision"], before["revision"]+1)
+
     async def test_external_drift_and_failed_write_preserve_published_scene(self):
         self.configure_yaml()
         await async_setup_entry(self.hass, self.entry)

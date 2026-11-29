@@ -17,7 +17,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:12em;overflow:auto}
 <div id="inventory"></div>
 <form id="form"><div id="fields" class="fields"></div><div class="pad" id="pad"><button type="button" class="handle">Переместить</button></div>
 <button>В черновик</button></form>
-<div class="row"><button id="save">Сохранить сцену</button><button id="merge">Сверить ревизии</button><button id="discard">Отбросить черновик</button></div>
+<div class="row"><button id="save">Сохранить сцену</button><button id="merge">Сверить ревизии</button><button id="discard">Отбросить черновик</button><button id="import-legacy" hidden>Восстановить старый черновик</button></div>
 <details><summary>Найти растения рядом с объектом</summary><label>Радиус, м<input id="radius" type="number" min=".001" step="any" value="3"></label><button id="near">Найти</button><pre id="results"></pre></details>
 <details><summary>Черновик и опубликованная сцена</summary><pre id="diff"></pre></details></section>`;
 
@@ -45,6 +45,7 @@ export class FloorhouseSceneEditor extends HTMLElement {
     this.$('save').onclick = () => this.run(() => this.session.save());
     this.$('merge').onclick = () => this.run(async () => {await this.session.refresh(); this.session.rebase();});
     this.$('discard').onclick = () => this.run(() => {this.session.discard(); this.fields();});
+    this.$('import-legacy').onclick = () => this.run(() => this.session.importLegacyDraft());
     this.$('near').onclick = () => this.run(() => this.nearby());
     this.drag();
   }
@@ -70,7 +71,6 @@ export class FloorhouseSceneEditor extends HTMLElement {
   connect() {
     this.stop();
     const c = this._context;
-    if (!c?.hass) return;
     const gen = this.generation;
     this.$('results').textContent = '';
     this.$('diff').textContent = '';
@@ -79,14 +79,23 @@ export class FloorhouseSceneEditor extends HTMLElement {
     this.$('status').textContent = 'Загрузка…';
     this.lastScene = undefined;
     this.fieldsKey = undefined;
-    let storage;
-    try { storage = window.localStorage; } catch { /* storage may be disabled */ }
-    this.session = new FloorhouseSession(c.hass,{...c, storage, notify:error => {
-      if (gen !== this.generation) return;
-      if (error) this.$('status').textContent = error.message ?? String(error);
-      else this.update();
-    }});
-    this.run(() => this.session.open());
+    for (const id of ['save','merge','discard','near']) this.$(id).disabled = true;
+    this.$('import-legacy').hidden = true;
+    if (!c?.hass) {
+      this.$('status').textContent = 'Нет подключения к общей сцене';
+      return;
+    }
+    let storage, legacyStorage;
+    try { storage = window.sessionStorage; } catch { /* storage may be disabled */ }
+    try { legacyStorage = window.localStorage; } catch { /* storage may be disabled */ }
+    this.run(async () => {
+      this.session = new FloorhouseSession(c.hass,{...c, storage, legacyStorage, notify:error => {
+        if (gen !== this.generation) return;
+        if (error) this.$('status').textContent = error.message ?? String(error);
+        else this.update();
+      }});
+      await this.session.open();
+    });
   }
   permissions() {
     const readOnly = !this._context?.hass?.user?.is_admin;
@@ -111,14 +120,23 @@ export class FloorhouseSceneEditor extends HTMLElement {
     const select = this.$('object'), id = select.value;
     select.replaceChildren(...s.working.objects.map(row => new Option(row.label ?? row.id,row.id)));
     if (s.working.objects.some(o => o.id === id)) select.value=id;
-    const stale = s.latest.revision !== s.base.revision;
-    this.$('status').textContent = 'Ревизия '+s.latest.revision+(stale?' · Черновик устарел':'')+(s.ops.length?' · Есть правки':'');
+    const stale = s.stale;
+    this.$('status').textContent = [
+      'Ревизия ' + s.latest.revision,
+      stale && 'Черновик устарел',
+      s.ops.length && 'Есть правки',
+      s.draftWarning,
+    ].filter(Boolean).join(' · ');
     this.$('save').disabled = !s.ops.length || stale || s.saving;
     this.$('discard').disabled = !s.ops.length || s.saving;
     this.$('merge').disabled = !stale || s.saving;
+    this.$('near').disabled = false;
+    this.$('import-legacy').hidden = !this._context.hass.user?.is_admin || !s.canImportLegacyDraft;
     this.$('diff').textContent = s.ops.length ? JSON.stringify({base:s.base.revision, edits:s.ops, latest:s.latest.revision,
       published:s.latest.objects.find(o=>o.id===select.value), schematic:s.latest.schematic?.[select.value]},null,2) : '';
-    const key = JSON.stringify([select.value,s.base.revision,s.ops.length]);
+    const selected = s.working.objects.find(row=>row.id===select.value);
+    const key = JSON.stringify([select.value,s.base.revision,s.ops.length,
+      selected?.metric,s.working.schematic?.[select.value]]);
     if (this.fieldsKey !== key) { this.fieldsKey=key; this.fields(); }
     this.permissions();
     this.inventory.sync();
@@ -136,20 +154,24 @@ export class FloorhouseSceneEditor extends HTMLElement {
       label.textContent=title; input.name=name; input.type=type; input.required=!optional;
       if(type==='number') input.step='any';
       input.value=value ?? ''; label.append(input); group.append(label);
+      return input;
     };
     if (!metric) {
       for(const [key,title] of [['x','X'],['y','Y'],['width','Ширина'],['height','Высота'],['rotation_deg','Поворот, °']])
         add(key,title,layout[key],key==='rotation_deg');
       return;
     }
-    for(const [i,key] of ['X','Y','Z'].entries()) add(key,key+' (м)',m.position_m?.[i],i===2);
+    const coordinates = ['X','Y','Z'].map((key,index)=>add(key,key+' (м)',m.position_m?.[index],index===2));
     const label=document.createElement('label'), frame=document.createElement('select');
     label.textContent='Система координат'; frame.name='frame_id';
     frame.append(...scene.frames.map(f=>new Option(f.id,f.id)));
     frame.value=m.frame_id ?? scene.root_frame_id; label.append(frame); group.append(label);
     add('accuracy_m','Погрешность, м',m.accuracy_m); add('method','Метод',m.provenance?.method,false,'text');
     add('source_id','Источник',m.provenance?.source_id,false,'text');
-    add('timestamp','Время измерения',m.provenance?.timestamp);
+    const timestamp = add('timestamp','Время измерения',m.provenance?.timestamp);
+    for (const coordinate of coordinates) {
+      coordinate.oninput = () => { timestamp.value = ''; };
+    }
     add('clock_id','Шкала времени',m.provenance?.clock_id,false,'text');
   }
   stage() {
@@ -159,6 +181,7 @@ export class FloorhouseSceneEditor extends HTMLElement {
       const layout=Object.fromEntries([...f].filter(([,v])=>v!=='').map(([k,v])=>[k,Number(v)]));
       this.session.stage({mode,id,layout});
     } else {
+      if (!f.get('timestamp')) throw new Error('Укажите время измерения изменённых координат');
       const position=['X','Y','Z'].filter(k=>f.get(k)!=='').map(k=>Number(f.get(k)));
       this.session.stage({mode,id,position,measurement:{frame_id:f.get('frame_id'),accuracy_m:Number(f.get('accuracy_m')),
         provenance:{method:f.get('method'),source_id:f.get('source_id'),timestamp:Number(f.get('timestamp')),clock_id:f.get('clock_id')}}});

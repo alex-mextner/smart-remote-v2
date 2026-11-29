@@ -123,6 +123,130 @@ class SelectionGuardTests(unittest.IsolatedAsyncioTestCase):
             "0011223344556677_11223344_00000003",
         ])
 
+    async def test_matched_voice_release_finishes_after_scene_publication(self):
+        import yaml
+        from pathlib import Path
+        from custom_components.smart_remote_v2.scene_yaml import YamlSceneState
+        rt = await self.boot()
+        initial = rt.scene.snapshot()
+        path = Path(self.temp.name) / "voice-scene.yaml"
+        path.write_text(yaml.safe_dump(initial))
+        store = YamlSceneState(self.hass, path, initial, self.storage, path.name, {})
+        rt.storage = store
+        intent = lambda action, **kw: fixtures.RuntimeRegressions.intent(self, rt, action, **kw)
+        stopped = []
+        self.hass.bus.async_listen("smart_remote_v2_voice_stop", lambda event: stopped.append(event.data))
+        await intent(8)
+        press = rt.voice_presses[IEEE]
+        started, release = asyncio.Event(), asyncio.Event()
+        write = store._write_scene
+
+        async def held_write(candidate):
+            started.set()
+            await release.wait()
+            await write(candidate)
+
+        with patch.object(store, "_write_scene", held_write):
+            save = asyncio.create_task(rt.replace_scene(initial, initial["revision"]))
+            await started.wait()
+            stop = asyncio.create_task(intent(9, revision=initial["revision"]))
+            await self.until(lambda: rt.gate.devices[IEEE]["last"] == self.next_seq-1)
+            self.assertFalse(stop.done())
+            release.set()
+            await save
+            packet = await stop
+        self.assertEqual(self.frames(2)[-1].x, 0)
+        self.assertEqual([event["press_id"] for event in stopped], [press.press_id])
+        self.assertNotIn(IEEE, rt.voice_presses)
+        self.emit(packet)
+        await intent(8)
+        current_press = rt.voice_presses[IEEE]
+        await intent(9, revision=initial["revision"])
+        self.assertEqual(self.frames(2)[-1].x, 1)
+        self.assertEqual(rt.voice_presses[IEEE], current_press)
+        await intent(7, revision=initial["revision"])
+        self.assertEqual(self.frames(2)[-1].x, 1)
+        self.assertEqual(len(stopped), 1)
+        self.assertFalse(self.calls)
+
+    async def test_accepted_hello_closes_only_its_original_press(self):
+        other = "00:11:22:33:44:55:66:88"
+        cfg = copy.deepcopy(self.config)
+        cfg["remotes"].append({"ieee":other})
+        rt = await self.boot(config=cfg)
+        stopped = []
+        self.hass.bus.async_listen("smart_remote_v2_voice_stop", lambda event: stopped.append(event.data))
+
+        def emit_to(ieee, packet):
+            self.hass.bus.async_fire("zha_event", {"device_ieee":ieee, "endpoint_id":1,
+                "cluster_id":0xfc31, "command":"smart_remote_intent",
+                "args":{"payload":wire.encode(packet).hex()}})
+
+        synced = []
+        async def sync(ieee):
+            synced.append(ieee)
+        rt.sync = sync
+
+        async def hello(ieee, session, uptime):
+            before = synced.count(ieee)
+            emit_to(ieee, wire.Packet(1, 4, session, 0, 0, 0, 24, 0, 1, 0, 5000, uptime))
+            await self.until(lambda:synced.count(ieee)>before)
+
+        async def start(ieee, sequence, uptime):
+            emit_to(ieee, wire.Packet(1, 1, SESSION, sequence, rt.scene.revision, 1, 8, 0, 0, 0, 1000, uptime))
+            await self.until(lambda:ieee in rt.voice_presses)
+            return rt.voice_presses[ieee]
+
+        await hello(other, SESSION, 10)
+        other_press = await start(other, 1, 20)
+        press = await start(IEEE, 1, 0xfffffff2)
+        await hello(IEEE, SESSION, 0xffffffef)
+        await hello(IEEE, SESSION, press.uptime_ms)
+        self.assertEqual(stopped, [])
+        await hello(IEEE, SESSION, 4)  # wrap, genuinely later than START
+        await hello(IEEE, SESSION, 4)
+        self.assertEqual([event["press_id"] for event in stopped], [press.press_id])
+        second = await start(IEEE, 2, 5)
+        await hello(IEEE, SESSION, 4)  # delayed duplicate from the first release
+        self.assertIn(IEEE, rt.voice_presses)
+        await hello(IEEE, SESSION+1, 0)
+        self.assertEqual([event["press_id"] for event in stopped], [press.press_id, second.press_id])
+        self.assertTrue(all(event["session"]==SESSION and event["ieee"]==IEEE for event in stopped))
+        self.assertEqual(rt.voice_presses[other], other_press)
+        self.assertFalse(self.calls)
+
+    async def test_unload_stops_all_recorded_presses_despite_one_service_failure(self):
+        other = "00:11:22:33:44:55:66:88"
+        cfg = copy.deepcopy(self.config)
+        cfg["remotes"].append({"ieee": other})
+        cfg["voice_stop_service"] = {"domain": "script", "service": "stop_fixture"}
+        rt = await self.boot(config=cfg)
+        # Feed the real event ingress on two independent handset sources.
+        for source in (IEEE, other):
+            for packet in (
+                wire.Packet(1,4,SESSION,0,0,0,24,0,1,0,5000,1),
+                wire.Packet(1,1,SESSION,1,rt.scene.revision,1,8,0,0,0,1000,10),
+            ):
+                self.hass.bus.async_fire("zha_event", {"device_ieee":source, "endpoint_id":1,
+                    "cluster_id":0xfc31, "command":"smart_remote_intent",
+                    "args":{"payload":wire.encode(packet).hex()}})
+        await self.until(lambda: len(rt.voice_presses)==2)
+        expected = {ieee: press.press_id for ieee, press in rt.voice_presses.items()}
+        stopped, services = [], []
+        self.hass.bus.async_listen("smart_remote_v2_voice_stop", lambda event: stopped.append(event.data))
+        async def fail_first(spec, extra):
+            services.append(extra)
+            if len(services)==1:
+                raise OSError("synthetic service failure")
+        with patch.object(rt, "configured_service", fail_first):
+            await rt.close()
+        await self.until(lambda:len(stopped)==2)
+        self.assertEqual({event["ieee"]:event["press_id"] for event in stopped}, expected)
+        self.assertEqual(len(services), 2)
+        self.assertEqual(rt.voice_presses, {})
+        self.assertNotIn("voice_presses", await self.storage.async_load())
+        self.assertFalse(self.calls)
+
     async def test_automatic_selection_carries_epoch_and_source_uptime(self):
         rt,pose=await self.pointing()
         rt.pose(IEEE,dict(pose))

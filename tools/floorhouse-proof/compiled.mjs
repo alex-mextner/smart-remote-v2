@@ -46,7 +46,11 @@ try {
   const yamlText=await page.locator('.ed-yaml-text').inputValue();
   assert.ok(yamlText.includes('future_field') && yamlText.includes('scene_object_id') && yamlText.includes('extension'));
   await page.screenshot({path:out+'/native-drag-yaml-'+width+'.png',fullPage:true});
-  await page.locator('#mode').selectOption('metric');await page.locator('[name="X"]').fill('3.75');
+  await page.locator('#mode').selectOption('metric');
+  const timestamp=page.locator('[name="timestamp"]'), acquisition=await timestamp.inputValue();
+  await page.locator('[name="X"]').fill('3.75');
+  assert.equal(await timestamp.inputValue(),'');
+  await timestamp.fill(acquisition);
   await page.getByRole('button',{name:'В черновик'}).click();
   await page.locator('#save').click();await page.waitForFunction(()=>fixture.scene().revision===3);
   const measured=await page.evaluate(()=>fixture.scene());assert.deepEqual(measured.objects[0].metric.position_m,[3.75,2]);

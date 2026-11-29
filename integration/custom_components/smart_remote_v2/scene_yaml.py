@@ -17,6 +17,22 @@ from .core.scene import RevisionConflict, SceneStore
 LIMIT = 1_048_576
 
 
+class SceneYamlRejected(ValueError):
+    """The proposed write was rejected before modifying the scene file."""
+
+
+class SceneYamlBusy(SceneYamlRejected):
+    """Another writer holds the adjacent scene lock. Retrying is safe."""
+
+
+class BeforeWriteCancelled(asyncio.CancelledError):
+    """Cancellation coincided with a known pre-write rejection."""
+
+
+class SceneYamlTooLarge(SceneYamlRejected):
+    """A proposed document failed the size limit before any file replacement."""
+
+
 class SceneLoader(yaml.SafeLoader):
     """Accept only plain JSON-compatible data, with no implicit duplicate keys."""
 
@@ -88,7 +104,10 @@ class YamlSceneState:
         # must stop/unload the provider before replacing a live scene.
         lock = os.open(str(self.path) + ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise SceneYamlBusy("Scene YAML is locked; retry publication") from error
             if read_scene(self.path) != self.base:
                 raise RevisionConflict("Scene YAML changed on disk; reload the provider")
             if candidate == self.base:
@@ -98,7 +117,7 @@ class YamlSceneState:
                 raise RevisionConflict("Scene identity or revision changed")
             raw = yaml.safe_dump(candidate, allow_unicode=True, sort_keys=False).encode()
             if len(raw) > LIMIT:
-                raise ValueError("Scene YAML too large")
+                raise SceneYamlTooLarge("Scene YAML too large")
             owner = self.path.stat()
             fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=self.path.name + ".")
             try:
@@ -131,10 +150,16 @@ class YamlSceneState:
         cancelled = False
         while not pending.done():
             try:
-                await asyncio.shield(pending)
+                # Waiting on a set leaves the executor future alive on cancellation.
+                await asyncio.wait({pending})
             except asyncio.CancelledError:
                 cancelled = True
-        pending.result()
+        try:
+            pending.result()
+        except SceneYamlRejected:
+            if cancelled:
+                raise BeforeWriteCancelled() from None
+            raise
         if cancelled:
             # The caller will not publish; fail closed until reload reconciles disk.
             self.faulted = True
@@ -169,6 +194,8 @@ class YamlSceneState:
             await self.durable.async_save(state)
             self.previous = state
             self.first_save = False
+        except (SceneYamlRejected, BeforeWriteCancelled):
+            raise
         except RevisionConflict:
             self.faulted = True
             raise

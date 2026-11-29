@@ -17,6 +17,10 @@ The app image is `build/smart_remote_v2.bin`. The optional commissioning configu
 
 After a successful network join or rejoin the handset requests a fresh target manifest. Local network-loss signals invalidate queued radio frames, staged pages, pending selections and held gestures. Input resumes after a complete manifest and release of controls held across synchronization. The existing boot session and sequence history continue across a radio interruption. Commissioning follows the Zigbee SDK signal handler.
 
+If a restored or reconfigured gateway supplies an older scene revision, or changes the target table without advancing its revision, synchronization stays blocked and the screen shows **Scene revision conflict**. Hold **Back + Voice for three seconds**, wait for **Release all buttons to resync**, then release every key and the touchscreen. The handset performs an ordinary restart and requests the current scene with a fresh random boot session. Zigbee pairing and stored gyroscope/LRA calibration remain in NVS. Teach room heading again for the new boot session. An early release, an extra key before the three seconds, or a button-bus fault cancels the request; receiving a valid scene also cancels it. This recovery chord is available only while the conflict is visible. Older manifests remain rejected throughout the existing session.
+
+A terminal Trust Center rejoin failure schedules one retry after three seconds on the Zigbee scheduler, using the public API in the pinned ZBOSS library. Repeated failure signals replace that pending alarm. A successful join/rejoin, a successful leave, or a switch to the SDK steering recovery path cancels it. The existing Trust Center security policy remains in force; a coordinator that has lost its keys may still require owner-led pairing recovery.
+
 ## Controls
 
 | Input | Behavior |
@@ -31,7 +35,9 @@ After a successful network join or rejoin the handset requests a fresh target ma
 
 A selection confirmation is a kind 4, action 24 packet with x=2, y=0 and a fresh sequence from the intent stream. It includes the selected slot and current scene revision. The handset emits it after a local choice, after a valid scene commit (including an identical re-send) and after applying host SELECT. The most recent valid host selection waits until touch and physical controls are released.
 
-Target metadata replaces the active table only after count, revision, UTF-8, capability and CRC checks. A scene commit cancels in-progress gestures. Scene and status-page staging is RAM-only. Hardware and touchscreen gestures share one UI task. Radio callbacks place only bounded records into a mailbox. Actuation has no application retransmission queue. Transport contention drops the current sample. Zigbee link-layer delivery may still incur delay. A matching positive ACK means gateway acceptance. The screen renders host measurements when available.
+Target metadata replaces the active table only after count, revision, UTF-8, capability and CRC checks. A scene commit cancels in-progress gestures and requests Voice Stop for the original accepted press, carrying its original target slot and revision. If the local radio API is busy, that unsent Stop is retried after 50 ms; a new Voice Start waits until it has been queued. The later release of the cancelled key sends no duplicate Stop. A link-generation change discards this local press; the host closes its saved capture on an accepted newer reconnect HELLO or a new boot. The host voice timeout remains the fallback when packets cannot reach it.
+
+Scene and status-page staging is RAM-only. Hardware and touchscreen gestures share one UI task. Radio callbacks place only bounded records into a mailbox. Other actuation has no application retransmission queue. Transport contention drops the current sample. Zigbee link-layer delivery may still incur delay. A matching positive ACK means gateway acceptance. The screen renders host measurements when available.
 
 ## Hardware configuration
 
@@ -45,6 +51,8 @@ The pinned Waveshare 2.06 BSP 2.0.0 drives a 410 × 502 panel and FT3168 through
 | DRV2605L | 0x5A. Library 6, closed-loop LRA mode, internal trigger and standby between effects. Check the fitted C10-100 across its differential terminals and measure current before increasing drive. |
 
 The hardware interface document controls connector orientation and pin ownership. Leave the external expander interrupt unconnected. GPIO17 is shared with the IMU interrupt. Firmware polls buttons and requests automatic light sleep through the Zigbee scheduler. The UI timer and BLE advertising affect achieved sleep residency. The screen dims on idle and brightens on movement or input. Board PWR handles physical shutdown and restart. Device Finder requires a powered, joined handset. Its timer can clear the latched beeper output only while the expander is reachable. A harness fault with P5 already high can leave the beeper on until the bus recovers or board power is removed. On USB-only first boot, firmware verifies AXP2101 chip ID 0x4A, temporarily disables charging, sets and reads back 25 mA precharge, 100 mA fast charge, 25 mA termination and 4.20 V, then restores the previous enable state. It also explicitly sets/reads back ALDO2 at 3.3 V and enables it for DSI_PWR_EN through R10 while preserving every other rail. Failure leaves a persistent screen warning and attempts to disable charging. A lost I²C connection prevents software from guaranteeing charger state. Keep the battery disconnected until verifying the log and measuring the physical charge path.
+
+Finder is intentionally bounded to the requested 1–30 seconds and stops when the application observes a link-generation change. It does not resume the old alarm after reconnecting; issue a new Find request once synchronization completes.
 
 ## Calibration and checks on the first build
 
@@ -85,6 +93,6 @@ The pinned Bosch SensorAPI transport defect is documented in [vendor/bmm150/UPST
 
 ## Verification scope
 
-`tests/run.sh` builds seven native C executables. They cover gestures and wire framing, gravity-aligned pointer motion across grip roll, scene integrity, attitude and bias estimation, 64-chunk text transfers, Bosch bus-failure handling, the shared C/Python pose packet, and Zigbee rejoin safeguards. A successful ESP-IDF cross-build validates compilation/linking for the 2.06 BSP. It cannot validate actual touch orientation, gyroscope sign, charging, radio delivery or battery runtime. Those checks remain in the first-build procedure above.
+`tests/run.sh` builds nine native C executables. They cover gestures and wire framing, gravity-aligned pointer motion across grip roll, scene integrity, attitude and bias estimation, 64-chunk text transfers, Bosch bus-failure handling, the shared C/Python pose packet, and Zigbee rejoin safeguards. The application and radio lifecycle executables compile the actual `app.c` and `radio.c` against host-only hardware/SDK boundaries. Their 19 scenarios cover Voice cancellation, explicit scene recovery, finder cancellation, and coalesced TC-rejoin scheduling. See [firmware recovery validation](../docs/validation/firmware-recovery.md). A successful ESP-IDF cross-build validates compilation/linking for the 2.06 BSP. It cannot validate actual touch orientation, gyroscope sign, charging, radio delivery or battery runtime. Those checks remain in the first-build procedure above.
 
 Packaged firmware combines project code, ESP-IDF, binary radio libraries, managed components and generated font glyphs. Include the [third-party license directory](licenses/) alongside redistributed flash images. The version pins are in [dependencies.lock](dependencies.lock).

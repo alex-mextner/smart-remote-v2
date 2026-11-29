@@ -414,3 +414,18 @@ class VoiceTests(unittest.IsolatedAsyncioTestCase):
                 await post("start", "late_boot_b_start", 1, 8, stamp), "duplicate_or_old"
             )
             self.assertEqual(len(captures), 1)
+
+    async def test_duration_cap_ends_normally_without_hiding_other_timeouts(self):
+        tv = TV()
+        reader = asyncio.StreamReader()
+        await voice.stream_voice(tv, lambda: source(reader), asyncio.Event(), max_seconds=0.05)
+        self.assertTrue(tv.disconnected and tv.stream.ended)
+
+        class TimedOutTV(TV):
+            async def start_voice(self, timeout):
+                raise TimeoutError("transport timed out")
+
+        failure = TimedOutTV()
+        with self.assertRaisesRegex(TimeoutError, "transport timed out"):
+            await voice.stream_voice(failure, lambda: source(reader), asyncio.Event())
+        self.assertTrue(failure.disconnected)

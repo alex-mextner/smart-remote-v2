@@ -98,3 +98,44 @@ test('LAN crypto fallback produces v4 identities; reference updates preserve pre
   const detached=bindAppearance(linked,objectAppearances(linked)[0],null);
   assert.deepEqual(detached,card);
 });
+
+test('corrupt retained draft leaves the published scene usable',async()=>{
+  const f=fixture(), s=f.make(), published=f.scene.schematic[id].x;
+  f.store.set(s.key,'not JSON');
+  await s.open();
+  assert.equal(s.working.schematic[id].x,published);
+  assert.equal(s.ops.length,0);
+  assert.equal(f.store.has(s.key),false);
+  assert.equal(f.store.get(s.key + ':rejected'),'not JSON');
+  assert.match(s.draftWarning,/черновик/i);
+  s.stage(patch(66));
+  assert.equal(s.working.schematic[id].x,66);
+  assert.equal(s.draftWarning,undefined);
+});
+
+test('a replaced snapshot at the same revision cannot overwrite publication',async()=>{
+  const f=fixture(), first=f.make();
+  await first.open(); first.stage(patch(66)); await first.close();
+  f.scene.schematic[id].x=42;
+  const restored=f.make(); await restored.open();
+  await assert.rejects(()=>restored.save(), /сверьте.*сцен/i);
+  assert.equal(f.scene.schematic[id].x,42);
+  assert.throws(()=>restored.rebase(), /изменился/i);
+});
+
+
+test('unavailable draft quarantine leaves the original bytes intact',async()=>{
+  const f=fixture(), s=f.make(), raw='obsolete {draft';
+  f.store.set(s.key,raw);
+  s.storage.setItem=(key,value)=>{
+    if (key === s.key + ':rejected') throw new Error('Storage quota exhausted');
+    f.store.set(key,value);
+  };
+  await s.open();
+  assert.equal(f.store.get(s.key),raw);
+  assert.equal(s.working.schematic[id].x,f.scene.schematic[id].x);
+  s.stage(patch(80));
+  assert.equal(s.working.schematic[id].x,80);
+  assert.equal(f.store.get(s.key),raw);
+  assert.match(s.draftWarning,/памяти/i);
+});

@@ -9,6 +9,7 @@ from homeassistant.core import callback
 from .const import DOMAIN
 from .core.scene import RevisionConflict
 from .plant_freshness import plant_details
+from .scene_yaml import SceneYamlBusy, SceneYamlTooLarge
 
 
 def _runtime(hass):
@@ -48,6 +49,12 @@ async def replace_scene(hass, connection, msg):
         result = await _runtime(hass).replace_scene(
             msg["scene"], msg["expected_revision"]
         )
+    except SceneYamlBusy as e:
+        connection.send_error(msg["id"], "resource_busy", str(e))
+        return
+    except SceneYamlTooLarge as e:
+        connection.send_error(msg["id"], "invalid_format", str(e))
+        return
     except RevisionConflict as e:
         connection.send_error(msg["id"], "revision_conflict", str(e))
         return

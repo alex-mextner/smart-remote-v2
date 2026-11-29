@@ -9,7 +9,7 @@ let scene=await fetch('../../examples/scene.json').then(r=>r.json());
 const subscribers=new Set(), commands=[], pending=[];
 let defer=false;
 const editor=document.querySelector('floorhouse-scene-editor');
-editor.context={sceneId:scene.scene_id,cardId:'synthetic-card',dashboard:'synthetic-dashboard',cellPx:32,
+const context={sceneId:scene.scene_id,cardId:'synthetic-card',dashboard:'synthetic-dashboard',cellPx:32,
  hass:{user:{is_admin:true},connection:{subscribeMessage:async cb=>{subscribers.add(cb);return ()=>subscribers.delete(cb);}},
  async callWS(msg) {
    commands.push(msg.type);
@@ -21,6 +21,7 @@ editor.context={sceneId:scene.scene_id,cardId:'synthetic-card',dashboard:'synthe
    for(const cb of subscribers) cb({scene_id:scene.scene_id,revision:scene.revision});
    return structuredClone(scene);
  }}};
-window.fixture={snapshot:()=>structuredClone(scene),commands,pending,defer:()=>{defer=true;},
+editor.context=context;
+window.fixture={configure:patch=>{editor.context={...context,...patch};},snapshot:()=>structuredClone(scene),commands,pending,defer:()=>{defer=true;},
  resolve:(i,label)=>pending[i]([{label,distance_m:1}])};
 </script></html>
