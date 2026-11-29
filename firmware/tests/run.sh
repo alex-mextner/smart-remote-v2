@@ -54,7 +54,7 @@ run_step "Run pose packet" "$testbin"
 run_step "Build link lifecycle" cc -std=c11 -Wall -Wextra -Werror -pedantic -I main tests/link.c -o "$testbin"
 run_step "Run link lifecycle" "$testbin"
 run_step "Build application lifecycle" cc -std=c11 -Wall -Wextra -Werror -pedantic -I tests/platform -I main tests/app_lifecycle.c main/gesture.c main/attitude.c -lm -o "$testbin"
-for scenario in voice-scene voice-busy voice-rejected voice-reconnect rollback same-revision recovery-cancel recovery-hold recovery-io recovery-wrap ready fresh-boot find-link; do
+for scenario in voice-scene voice-busy voice-rejected voice-reconnect rollback same-revision conflict-quiet ready-rollback ready-same-revision ready-stop-busy recovery-cancel recovery-hold recovery-io recovery-wrap ready fresh-boot find-link; do
     run_step "Run application lifecycle: $scenario" "$testbin" "$scenario"
 done
 run_step "Build radio lifecycle" cc -std=c11 -Wall -Wextra -Werror -pedantic -ffunction-sections -fdata-sections -Wl,--gc-sections -I tests/platform -I main tests/radio_lifecycle.c -o "$testbin"

@@ -160,6 +160,11 @@ class YamlSceneState:
             if cancelled:
                 raise BeforeWriteCancelled() from None
             raise
+        except Exception as error:
+            if cancelled:
+                self.faulted = True
+                raise asyncio.CancelledError() from error
+            raise
         if cancelled:
             # The caller will not publish; fail closed until reload reconciles disk.
             self.faulted = True

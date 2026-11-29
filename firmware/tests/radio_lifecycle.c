@@ -8,9 +8,11 @@ static uint8_t scheduled_param;
 static uint32_t delay_ms;
 static unsigned retry_calls;
 static unsigned steering_calls;
+static unsigned schedule_calls;
 
 void esp_zb_scheduler_alarm(esp_zb_callback_t cb, uint8_t param, uint32_t delay) {
     assert(!scheduled); // A duplicate failure must coalesce, not queue two retries.
+    schedule_calls++;
     scheduled=cb; scheduled_param=param; delay_ms=delay;
 }
 void esp_zb_scheduler_alarm_cancel(esp_zb_callback_t cb, uint8_t param) {
@@ -40,31 +42,52 @@ static void callback_from_scheduler(void) {
 }
 static void retry_is_scheduled_once(void) {
     failed_rejoin();
-    signal_status(ESP_ZB_BDB_SIGNAL_TC_REJOIN_DONE,ESP_FAIL);
-    callback_from_scheduler(); assert(retry_calls==1 && !scheduled);
-    signal_status(ESP_ZB_BDB_SIGNAL_TC_REJOIN_DONE,ESP_FAIL);
-    assert(scheduled && delay_ms==3000);
-    callback_from_scheduler(); assert(retry_calls==2 && !scheduled);
+    const uint32_t delays[]={3000,6000,12000,24000,48000,60000,60000};
+    for (unsigned i=0;i<sizeof(delays)/sizeof(delays[0]);i++) {
+        assert(scheduled && delay_ms==delays[i] && retry_calls==i);
+        unsigned before=schedule_calls;
+        esp_zb_callback_t pending=scheduled;
+        signal_status(ESP_ZB_BDB_SIGNAL_TC_REJOIN_DONE,ESP_FAIL);
+        assert(schedule_calls==before && scheduled==pending && delay_ms==delays[i]);
+        callback_from_scheduler(); assert(retry_calls==i+1 && !scheduled);
+        if (i+1<sizeof(delays)/sizeof(delays[0]))
+            signal_status(ESP_ZB_BDB_SIGNAL_TC_REJOIN_DONE,ESP_FAIL);
+    }
 }
 static void success_cancels(uint32_t signal) {
-    esp_zb_callback_t stale=failed_rejoin();
+    failed_rejoin(); callback_from_scheduler();
+    signal_status(ESP_ZB_BDB_SIGNAL_TC_REJOIN_DONE,ESP_FAIL);
+    assert(delay_ms==6000);
+    esp_zb_callback_t stale=scheduled;
     signal_status(signal,ESP_OK);
     assert((radio_generation()&1u) && !scheduled);
-    stale(0); assert(!retry_calls); // Even a late invocation cannot restart joining.
+    stale(0); assert(retry_calls==1); // Even a late invocation cannot restart joining.
+    signal_status(ESP_ZB_BDB_SIGNAL_TC_REJOIN_DONE,ESP_FAIL);
+    assert(scheduled && delay_ms==3000); // Recovery starts at its initial interval again.
 }
 static void leave_cancels(void) {
-    esp_zb_callback_t stale=failed_rejoin();
+    failed_rejoin(); callback_from_scheduler();
+    signal_status(ESP_ZB_BDB_SIGNAL_TC_REJOIN_DONE,ESP_FAIL);
+    assert(delay_ms==6000);
+    esp_zb_callback_t stale=scheduled;
     signal_status(ESP_ZB_ZDO_SIGNAL_LEAVE,ESP_OK);
     assert(!(radio_generation()&1u) && !scheduled);
-    stale(0); assert(!retry_calls);
+    stale(0); assert(retry_calls==1);
+    signal_status(ESP_ZB_BDB_SIGNAL_TC_REJOIN_DONE,ESP_FAIL);
+    assert(scheduled && delay_ms==3000);
 }
 static void steering_owns_its_failure_recovery(void) {
-    esp_zb_callback_t stale=failed_rejoin();
+    failed_rejoin(); callback_from_scheduler();
+    signal_status(ESP_ZB_BDB_SIGNAL_TC_REJOIN_DONE,ESP_FAIL);
+    assert(delay_ms==6000);
+    esp_zb_callback_t stale=scheduled;
     signal_status(ESP_ZB_BDB_SIGNAL_STEERING,ESP_FAIL);
     assert(scheduled && delay_ms==3000 && !(radio_generation()&1u));
-    stale(0); assert(!retry_calls);
+    stale(0); assert(retry_calls==1);
     callback_from_scheduler();
-    assert(steering_calls==1 && !retry_calls && !scheduled);
+    assert(steering_calls==1 && retry_calls==1 && !scheduled);
+    signal_status(ESP_ZB_BDB_SIGNAL_TC_REJOIN_DONE,ESP_FAIL);
+    assert(scheduled && delay_ms==3000);
 }
 int main(int argc, char **argv) {
     assert(argc==2);

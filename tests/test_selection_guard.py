@@ -299,6 +299,24 @@ class SelectionGuardTests(unittest.IsolatedAsyncioTestCase):
         rt.config.pop("voice_stop_service")
         self.assertFalse(self.calls)
 
+    async def test_failed_voice_service_on_hello_still_syncs_accepted_session(self):
+        from unittest.mock import AsyncMock
+        rt = await self.boot()
+        await fixtures.RuntimeRegressions.intent(self,rt,8)
+        press = rt.voice_presses[IEEE]
+        stopped = []
+        self.hass.bus.async_listen("smart_remote_v2_voice_stop",callback(lambda event:stopped.append(event.data)))
+        rt.config["voice_stop_service"] = {"domain":"script","service":"fixture"}
+        sync = AsyncMock()
+        with patch.object(rt, "sync", sync), patch.object(rt, "configured_service", side_effect=OSError("test")):
+            self.emit(wire.Packet(1,4,SESSION+1,0,0,0,24,0,1,0,5000,0))
+            await self.until(lambda:sync.await_count==1,timeout=.5)
+        sync.assert_awaited_once_with(IEEE)
+        self.assertEqual([event["press_id"] for event in stopped],[press.press_id])
+        self.assertNotIn(IEEE,rt.voice_presses)
+        self.assertEqual(rt.gate.devices[IEEE]["session"],SESSION+1)
+        self.assertFalse(self.calls)
+
     async def test_automatic_selection_carries_epoch_and_source_uptime(self):
         rt,pose=await self.pointing()
         rt.pose(IEEE,dict(pose))

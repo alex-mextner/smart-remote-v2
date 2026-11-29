@@ -151,6 +151,74 @@ static void make_conflict(bool same_revision) {
     assert(!link_state.ready && active.revision==20 && active.entries[0].target.slot==7);
     assert(strstr(footer->text,"Back + Voice"));
 }
+static unsigned hello_count(void) {
+    unsigned n=0;
+    for (unsigned i=0;i<emitted_count;i++)
+        if (emitted[i].kind==4 && emitted[i].action==STATE && emitted[i].x==1) n++;
+    return n;
+}
+static void conflict_stays_quiet_until_resolved(void) {
+    make_conflict(false);
+    assert(hello_count()==2);
+    tick(3200); tick(5200);
+    assert(hello_count()==2 && !link_state.ready && active.revision==20);
+
+    // A gateway push can still resolve the conflict without another HELLO.
+    manifest(81,20,false); tick(6000); tick(6020);
+    assert(link_state.ready && link_state.keys_armed && !scene_conflict);
+    assert(hello_count()==2);
+
+    // A new radio generation starts a fresh handshake, even after a conflict.
+    fake_generation=5; tick(6100);
+    assert(!link_state.ready && !scene_conflict && hello_count()==3);
+    manifest(81,20,true); tick(6200);
+    assert(!link_state.ready && active.entries[0].target.slot==7);
+    tick(8100); assert(hello_count()==3);
+
+    fake_generation=7; tick(8200);
+    assert(!link_state.ready && !scene_conflict && hello_count()==4);
+    manifest(81,19,false); tick(8300);
+    assert(!link_state.ready && scene_conflict);
+    physical_keys=5; tick(8400); tick(8420); tick(11420);
+    assert(!restarted && strstr(status->text,"Resync requested"));
+    assert(strstr(footer->text,"Release all buttons"));
+    // An already in-flight conflicting response must not erase the armed hint.
+    manifest(81,19,false); tick(11430); tick(14000);
+    assert(hello_count()==4 && strstr(status->text,"Resync requested"));
+    assert(strstr(footer->text,"Release all buttons") && !restarted);
+    physical_keys=0; tick(14020); tick(14040);
+    assert(restarted==1 && !action_count(BACK) && !action_count(VOICE_START));
+}
+static void ready_conflict_disarms_old_targets(bool same_revision, bool busy) {
+    boot_and_sync(); start_voice();
+    reject_voice_stop=busy;
+    manifest(81,same_revision ? 20 : 19,same_revision); tick(1300);
+    assert(!link_state.ready && !link_state.keys_armed && scene_conflict);
+    assert(active.revision==20 && active.entries[0].target.slot==7);
+    assert(!g.touch && !g.side && !pending_selection.slot);
+    assert(strstr(footer->text,"Back + Voice"));
+    if (busy) {
+        assert(!action_count(VOICE_STOP));
+        reject_voice_stop=false; tick(1400);
+    }
+    assert_original_stop();
+    assert(strstr(status->text,"Scene revision conflict"));
+    physical_keys=0; tick(1500); tick(1520);
+    physical_keys=2 | 16; tick(1600); tick(1620); // Power and pointer are blocked.
+    assert(!action_count(POWER) && !g.side && action_count(VOICE_START)==1);
+    assert_original_stop();
+
+    // A repaired scene still requires all-up before held keys can act again.
+    manifest(81,21,true); tick(1800); tick(1820);
+    assert(link_state.ready && !link_state.keys_armed && !action_count(POWER));
+    physical_keys=0; tick(2000); tick(2020);
+    assert(link_state.keys_armed);
+    physical_keys=2; tick(2100); tick(2120);
+    assert(action_count(POWER)==1);
+    packet_t last=emitted[emitted_count-1];
+    assert(last.action==POWER && last.revision==21 && last.slot==9);
+    assert_original_stop();
+}
 static void recovery_requires_hold_and_release(bool same_revision) {
     make_conflict(same_revision);
     physical_keys=5; tick(1400); tick(1420);
@@ -218,6 +286,10 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1],"voice-reconnect")) reconnect_does_not_release_a_new_voice_press();
     else if (!strcmp(argv[1],"rollback")) recovery_requires_hold_and_release(false);
     else if (!strcmp(argv[1],"same-revision")) recovery_requires_hold_and_release(true);
+    else if (!strcmp(argv[1],"conflict-quiet")) conflict_stays_quiet_until_resolved();
+    else if (!strcmp(argv[1],"ready-rollback")) ready_conflict_disarms_old_targets(false,false);
+    else if (!strcmp(argv[1],"ready-same-revision")) ready_conflict_disarms_old_targets(true,false);
+    else if (!strcmp(argv[1],"ready-stop-busy")) ready_conflict_disarms_old_targets(true,true);
     else if (!strcmp(argv[1],"recovery-cancel")) recovery_cancelled_by_new_manifest();
     else if (!strcmp(argv[1],"recovery-hold")) recovery_requires_unbroken_hold();
     else if (!strcmp(argv[1],"recovery-io")) recovery_never_treats_io_failure_as_release();

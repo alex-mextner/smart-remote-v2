@@ -15,6 +15,7 @@
 #define CLUSTER 0xfc31
 static _Atomic uint32_t generation;
 static bool tc_rejoin_pending;
+static uint32_t tc_rejoin_delay_ms = 3000;
 typedef struct {
     uint8_t cmd, size, bytes[66];
     uint32_t received, generation;
@@ -100,13 +101,19 @@ static void retry_tc_rejoin(uint8_t param) {
     if (!tc_rejoin_pending)
         return;
     tc_rejoin_pending = false;
-    if (!(radio_generation() & 1u))
+    if (!(radio_generation() & 1u)) {
+        // Advance only for an actual retry, not duplicate failure notifications.
+        tc_rejoin_delay_ms *= 2;
+        if (tc_rejoin_delay_ms > 60000)
+            tc_rejoin_delay_ms = 60000;
         // This callback runs on the Zigbee scheduler. Zero requests automatic
         // buffer allocation from the pinned public ZBOSS 1.6.4 API.
         zb_bdb_initiate_tc_rejoin(0);
+    }
 }
 static void cancel_tc_rejoin(void) {
     tc_rejoin_pending = false;
+    tc_rejoin_delay_ms = 3000;
     esp_zb_scheduler_alarm_cancel(retry_tc_rejoin, 0);
 }
 void esp_zb_app_signal_handler(esp_zb_app_signal_t *s) {
@@ -133,11 +140,12 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *s) {
         esp_zb_sleep_now();
         break;
     case ESP_ZB_BDB_SIGNAL_TC_REJOIN_DONE:
-        cancel_tc_rejoin();
         record_link(s->esp_err_status == ESP_OK);
-        if (s->esp_err_status != ESP_OK) {
+        if (s->esp_err_status == ESP_OK)
+            cancel_tc_rejoin();
+        else if (!tc_rejoin_pending) {
             tc_rejoin_pending = true;
-            esp_zb_scheduler_alarm(retry_tc_rejoin, 0, 3000);
+            esp_zb_scheduler_alarm(retry_tc_rejoin, 0, tc_rejoin_delay_ms);
         }
         break;
     case ESP_ZB_ZDO_SIGNAL_LEAVE:

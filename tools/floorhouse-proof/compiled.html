@@ -13,6 +13,8 @@ let scene={schema_version:1,scene_id:sceneId,revision:1,units:'m',root_frame_id:
 const config={type:'custom:floorhouse-card',id:'synthetic-card',scene_id:sceneId,title:'Синтетическая комната',cell_px:40,
   extension:{keep:'card'},floors:[{id:'floor',name:'Этаж',rooms:[{id:'room',name:'Комната',x:0,y:0,w:5,h:4}],
     objects:[{type:'plant',x:1,y:1,w:1,h:1,scene_object_id:id,future_field:'keep'}]}]};
+if(location.hash==='#empty') {scene.objects=[];scene.schematic={};config.floors[0].objects=[];}
+if(location.hash==='#appearances') config.floors[0].objects.push({type:'plant',x:3,y:1,w:1,h:1});
 let savedConfig=structuredClone(config);
 const card=document.querySelector('floorhouse-card'), callbacks=new Set(), requests=[];
 const hass={states:{},user:{is_admin:true},connection:{subscribeMessage:async(cb,msg)=>{

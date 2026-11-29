@@ -129,6 +129,70 @@ class FloorhouseYamlTests(IsolatedAsyncioTestCase):
         saved = await runtime.replace_scene(before, before["revision"])
         self.assertEqual(saved["revision"], before["revision"]+1)
 
+    async def test_cancelled_publication_drains_and_retains_executor_failure_as_cause(self):
+        import asyncio
+        import threading
+        self.configure_yaml()
+        for error in (OSError("synthetic disk error"), RevisionConflict("synthetic drift")):
+            with self.subTest(error=type(error).__name__):
+                await async_setup_entry(self.hass, self.entry)
+                runtime = self.hass.data[DOMAIN]
+                before = runtime.scene.snapshot()
+                loop = asyncio.get_running_loop()
+                entered, release = asyncio.Event(), threading.Event()
+                def fail_after_cancel(candidate):
+                    loop.call_soon_threadsafe(entered.set)
+                    if not release.wait(2):
+                        raise AssertionError("executor was not released")
+                    raise error
+                with patch.object(runtime.storage, "_save", fail_after_cancel):
+                    publish = asyncio.create_task(runtime.replace_scene(before, before["revision"]))
+                    await entered.wait()
+                    publish.cancel()
+                    await asyncio.sleep(0)
+                    self.assertFalse(publish.done())
+                    release.set()
+                    with self.assertRaises(asyncio.CancelledError) as raised:
+                        await publish
+                self.assertIs(raised.exception.__cause__, error)
+                self.assertTrue(runtime.storage.faulted)
+                self.assertEqual(runtime.scene.snapshot(), before)
+                self.assertTrue(await async_unload_entry(self.hass, self.entry))
+
+    async def test_unload_while_sequence_write_drains_keeps_checkpoint(self):
+        import asyncio
+        import threading
+        self.configure_yaml()
+        cfg = dict(self.config, scene_yaml_file=self.path.name)
+        cfg.pop("scene_file")
+        Path(self.hass.config.path("provider.json")).write_text(json.dumps(cfg))
+        await async_setup_entry(self.hass, self.entry)
+        rt = self.hass.data[DOMAIN]
+        original = rt.storage.durable._write
+        loop = asyncio.get_running_loop()
+        entered, release = asyncio.Event(), threading.Event()
+        def delayed(payload):
+            loop.call_soon_threadsafe(entered.set)
+            if not release.wait(2):
+                raise AssertionError("test worker not released")
+            original(payload)
+        rt.send = lambda *args: asyncio.sleep(0)
+        with patch.object(rt.storage.durable, "_write", delayed):
+            fixtures.RuntimeRegressions.emit(self,fixtures.wire.Packet(
+                1,4,fixtures.SESSION,0,0,0,24,0,1,0,5000,1))
+            await entered.wait()
+            unload = asyncio.create_task(async_unload_entry(self.hass, self.entry))
+            await asyncio.sleep(0)
+            self.assertFalse(unload.done())
+            release.set()
+            self.assertTrue(await unload)
+        self.assertTrue(rt.storage.faulted)
+        self.assertNotIn(DOMAIN, self.hass.data)
+        saved = await rt.storage.durable.async_load()
+        self.assertEqual(saved["sessions"][fixtures.IEEE]["session"],fixtures.SESSION)
+        self.assertEqual(saved["scene_checkpoint"],rt.storage.anchor)
+        self.assertFalse(self.calls)
+
     async def test_external_drift_and_failed_write_preserve_published_scene(self):
         self.configure_yaml()
         await async_setup_entry(self.hass, self.entry)

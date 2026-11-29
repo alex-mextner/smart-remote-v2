@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {FloorhouseSession} from './floorhouse-session.mjs';
-import {floorhouseSceneView} from './floorhouse-view.mjs';
+import {floorhouseSceneView,changesBoundGeometry} from './floorhouse-view.mjs';
 const input = () => JSON.parse(readFileSync(new URL('../examples/scene.json',import.meta.url)));
 const id='plant:fern', patch=x=>({mode:'schematic',id,layout:{x}});
 function fixture() {
@@ -138,4 +138,30 @@ test('unavailable draft quarantine leaves the original bytes intact',async()=>{
   assert.equal(s.working.schematic[id].x,80);
   assert.equal(f.store.get(s.key),raw);
   assert.match(s.draftWarning,/памяти/i);
+});
+
+test('repeated appearances keep independent fallback geometry through reorders and deletions',()=>{
+  const row=x=>({type:'plant',x,y:2,w:1,h:1,passthrough:{scene_object_id:id}});
+  const cfg=(...objects)=>({floors:[{id:'floor-a',objects}]});
+  const a=row(1), b=row(6), c=row(6);
+  assert.equal(changesBoundGeometry(cfg(a),cfg(a,b)),false);
+  for (const next of [cfg(a,b,c),cfg(c,a,b),cfg(c,a),cfg(b,c),cfg(a)]) {
+    assert.equal(changesBoundGeometry(cfg(a,b,c),next),false);
+  }
+  assert.equal(changesBoundGeometry(cfg(a,b,c),cfg(a,row(7),c)),true);
+  assert.equal(changesBoundGeometry(cfg(a,b,c),cfg(a,a,c)),true);
+});
+
+test('fresh binding validation follows unchanged appearances across moves and removals', async()=>{
+  const {confirmBindingTargets}=await import('./floorhouse-inventory.mjs');
+  const unbound={type:'chair',x:0,y:0};
+  const orphan={type:'plant',x:5,y:4,passthrough:{scene_object_id:'object:missing'}};
+  const replacement={...unbound,passthrough:{scene_object_id:'object:missing'}};
+  const cfg=(...objects)=>({floors:[{id:'f',objects}]});
+  const empty={objects:[]};
+  confirmBindingTargets(cfg(unbound,orphan),cfg(orphan),empty);
+  confirmBindingTargets(cfg(unbound,orphan),cfg(orphan,unbound),empty);
+  assert.throws(()=>confirmBindingTargets(cfg(orphan,unbound),cfg(replacement),empty));
+  assert.throws(()=>confirmBindingTargets(cfg(orphan),cfg(orphan,{...orphan}),empty));
+  assert.throws(()=>confirmBindingTargets(cfg(unbound),cfg(replacement),empty));
 });

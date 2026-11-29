@@ -93,6 +93,5 @@ async def async_setup_entry(hass, entry) -> bool:
 async def async_unload_entry(hass, entry) -> bool:
     runtime = hass.data.pop(DOMAIN, None)
     if isinstance(runtime, Runtime):
-        persist = not (isinstance(runtime.storage, YamlSceneState) and runtime.storage.faulted)
-        await runtime.close(persist=persist)
+        await runtime.close()
     return True

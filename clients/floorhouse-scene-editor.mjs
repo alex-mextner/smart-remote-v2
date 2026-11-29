@@ -15,7 +15,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:12em;overflow:auto}
 <section><h3>Общая сцена</h3><output id="status" role="status">Загрузка…</output>
 <div class="row"><label>Объект<select id="object"></select></label><label>Режим<select id="mode"><option value="schematic">План</option><option value="metric">Измерения</option></select></label></div>
 <div id="inventory"></div>
-<form id="form"><div id="fields" class="fields"></div><div class="pad" id="pad"><button type="button" class="handle">Переместить</button></div>
+<form id="form" hidden><div id="fields" class="fields"></div><div class="pad" id="pad"><button type="button" class="handle">Переместить</button></div>
 <button>В черновик</button></form>
 <div class="row"><button id="save">Сохранить сцену</button><button id="merge">Сверить ревизии</button><button id="discard">Отбросить черновик</button><button id="import-legacy" hidden>Восстановить старый черновик</button></div>
 <details><summary>Найти растения рядом с объектом</summary><label>Радиус, м<input id="radius" type="number" min=".001" step="any" value="3"></label><button id="near">Найти</button><pre id="results"></pre></details>
@@ -99,7 +99,7 @@ export class FloorhouseSceneEditor extends HTMLElement {
   }
   permissions() {
     const readOnly = !this._context?.hass?.user?.is_admin;
-    this.$('form').hidden = readOnly;
+    this.$('form').hidden = readOnly || !this.$('object').value;
     for(const id of ['save','discard','merge']) this.$(id).hidden = readOnly;
   }
   async run(fn) {
@@ -145,7 +145,7 @@ export class FloorhouseSceneEditor extends HTMLElement {
     const scene = this.session?.working, row = scene?.objects.find(o=>o.id===this.$('object').value);
     const group = this.$('fields');
     group.replaceChildren();
-    if (!row) return;
+    if (!row) { this.$('pad').hidden = true; return; }
     const layout = scene.schematic?.[row.id] ?? {}, m = row.metric ?? {};
     const metric = this.$('mode').value === 'metric';
     this.$('pad').hidden = metric;
@@ -192,12 +192,12 @@ export class FloorhouseSceneEditor extends HTMLElement {
     let start;
     handle.onpointerdown = e => {
       const form=this.$('form');
-      if (!form.reportValidity() || !this._context?.hass?.user?.is_admin) return;
+      if (!form.elements.x || !form.elements.y || !form.reportValidity() || !this._context?.hass?.user?.is_admin) return;
       start={clientX:e.clientX,clientY:e.clientY,x:form.elements.x.valueAsNumber,y:form.elements.y.valueAsNumber,id:e.pointerId};
       handle.setPointerCapture(e.pointerId);
     };
     handle.onpointermove = e => {
-      if (start?.id!==e.pointerId) return;
+      if (!start || start.id!==e.pointerId || !this.$('form').elements.x) return;
       const scale=this._context?.cellPx || 32;
       this.$('form').elements.x.value=start.x+Math.round((e.clientX-start.clientX)/scale);
       this.$('form').elements.y.value=start.y+Math.round((e.clientY-start.clientY)/scale);

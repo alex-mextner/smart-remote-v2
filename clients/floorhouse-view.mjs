@@ -24,11 +24,27 @@ export function floorhouseSceneView(config, scene) {
 /** Legacy grouped moves/rotations must never silently alter fallback coordinates
  * that a shared display would ignore. Explicit YAML imports still round-trip. */
 export function changesBoundGeometry(before, after) {
-  const objects = config => (config?.floors ?? []).flatMap(floor => floor.objects ?? []);
-  const previous = new Map(objects(before).map(o => [o.passthrough?.scene_object_id, o]));
-  previous.delete(undefined);
-  return objects(after).some(object => {
-    const old = previous.get(object.passthrough?.scene_object_id);
-    return old && ['x','y','w','h','rot'].some(key => old[key] !== object[key]);
-  });
+  const counts = new Map();
+  function count(config, delta) {
+    for (const floor of config?.floors ?? []) {
+      for (const row of floor.objects ?? []) {
+        const id = row.passthrough?.scene_object_id;
+        if (!id) continue;
+        const identity = JSON.stringify([floor.id,id,row.type,row.entity_id,row.passthrough?.id]);
+        if (!counts.has(identity)) counts.set(identity,new Map());
+        const group = counts.get(identity);
+        const geometry = JSON.stringify([row.x,row.y,row.w,row.h,row.rot]);
+        group.set(geometry,(group.get(geometry) ?? 0)+delta);
+      }
+    }
+  }
+  count(before,-1);
+  count(after,1);
+  // A pure insertion or removal has only one sign; a changed fallback
+  // removes an old shape and adds a new one to the same appearance group.
+  for (const group of counts.values()) {
+    const changes = [...group.values()];
+    if (changes.some(value=>value<0) && changes.some(value=>value>0)) return true;
+  }
+  return false;
 }

@@ -97,7 +97,8 @@ static void send_action(target_t target, enum action a, int x, int y) {
         a = x > 0 ? UP : DOWN;
         x = 0;
     }
-    if (!link_state.ready || !link_current(link_state.generation, radio_generation()) ||
+    if ((!link_state.ready && !(scene_conflict && a == VOICE_STOP)) ||
+        !link_current(link_state.generation, radio_generation()) ||
         !allowed(target, a))
         return;
     if (a == POINTER && scroll_mode) {
@@ -124,8 +125,9 @@ static void send_action(target_t target, enum action a, int x, int y) {
         last_sent = f.sequence;
         last_recipient = target;
 
-        status_text = "Sent";
-    } else
+        if (!scene_conflict)
+            status_text = "Sent";
+    } else if (!scene_conflict)
         status_text = "Radio busy / unavailable";
     describe();
 }
@@ -203,9 +205,24 @@ static void controls(uint32_t now) {
                 if (staging.map.revision > active.revision ||
                     (staging.map.revision == active.revision && scene_crc(&active) == staging.crc))
                     apply_scene();
-                else if (!link_state.ready) {
+                else if (!scene_conflict) {
                     // A restored gateway cannot authorize a revision rollback in
-                    // this boot session. Require an explicit fresh handshake.
+                    // this boot session. Require an explicit fresh handshake;
+                    // duplicate conflicts must not replace an armed recovery hint.
+                    if (voice_active)
+                        send_action(voice_target, VOICE_STOP, 0, 0);
+                    // The gateway may have remapped the old slots even while
+                    // already ready. Retain the table only for anti-rollback.
+                    link_state.ready = link_state.keys_armed = false;
+                    link_state.ignore_touch = link_state.ignore_touch || g.touch;
+                    g = (gesture_t){.emit = send_action, .target.slot = g.target.slot};
+                    pending_selection.slot = 0;
+                    confirm_pending = picker = browser_active = page_ready = ring = false;
+                    text_staging = (text_snapshot_t){0};
+                    measured[0] = document[0] = 0;
+                    held_target = last_recipient = (target_t){0};
+                    last_sent = last_ack = 0;
+                    raw_since = now;
                     scene_conflict = true;
                     status_text = "Scene revision conflict";
                     describe();
@@ -607,7 +624,8 @@ static void poll(lv_timer_t *timer) {
             diagnostics_mag(session, sample_us, field);
         last_magnetic = now;
     }
-    if (!link_state.ready && (link_state.generation & 1u) && now - last_hello >= 2000) {
+    if (!link_state.ready && !scene_conflict && (link_state.generation & 1u) &&
+        now - last_hello >= 2000) {
         packet_t hello = {
             .kind = 4, .session = session, .action = STATE, .x = 1, .ttl = 5000, .uptime = now};
         if (radio_send(link_state.generation, &hello))

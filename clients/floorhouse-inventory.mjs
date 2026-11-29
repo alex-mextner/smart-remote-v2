@@ -70,8 +70,18 @@ export function newSharedObjectId(random = globalThis.crypto) {
 }
 
 export function newBindingIds(savedConfig, pendingConfig) {
-  const key = row => JSON.stringify([row.floorId,row.index]);
-  const before = new Map(objectAppearances(savedConfig).map(row => [key(row),row.boundId]));
-  return objectAppearances(pendingConfig).filter(row => row.boundId && before.get(key(row)) !== row.boundId)
-    .map(row => row.boundId);
+  const key = row => JSON.stringify([row.floorId,row.fingerprint]);
+  const saved = new Map();
+  for (const row of objectAppearances(savedConfig)) {
+    if (row.boundId) saved.set(key(row),(saved.get(key(row)) ?? 0)+1);
+  }
+  const added = [];
+  for (const row of objectAppearances(pendingConfig)) {
+    if (!row.boundId) continue;
+    const signature = key(row);
+    const remaining = saved.get(signature) ?? 0;
+    if (remaining) saved.set(signature,remaining-1);
+    else added.push(row.boundId);
+  }
+  return added;
 }

@@ -138,8 +138,11 @@ class Runtime:
             },
         }
 
-    async def persist(self):
+    async def persist(self, *, closing=False):
         async with self.persist_lock:
+            # Cancellation of a draining worker may have faulted a YAML provider.
+            if closing and getattr(self.storage, "effects_blocked", False):
+                return
             await self.storage.async_save(self.snapshot())
 
     def spawn(self, coro):
@@ -178,7 +181,7 @@ class Runtime:
             if isinstance(outcome, BaseException):
                 self.diagnostic(ieee, "voice_stop_on_close_failed")
         if persist:
-            await self.persist()
+            await self.persist(closing=True)
 
     @callback
     def on_event(self, event):
@@ -250,7 +253,10 @@ class Runtime:
                 result = self.gate.admit(i, p, received, time.monotonic())
                 if result == "hello":
                     await self.persist()
-                    await self.close_voice_on_hello(i, p)
+                    try:
+                        await self.close_voice_on_hello(i, p)
+                    except Exception:
+                        self.diagnostic(i, "voice_stop_on_hello_failed")
                     await self.sync(i)
                     continue
                 if result == "selection":

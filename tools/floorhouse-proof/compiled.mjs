@@ -111,4 +111,29 @@ try {
   log(width+'px: inventory create, failed card save and retry, bind, rename, detach and delete verified');
   await page.close();
  }
+ const edge=await browser.newPage({viewport:{width:360,height:720}});
+ const errors=[];
+ edge.on('pageerror',error=>errors.push(error.message));
+ const fixtureUrl='http://127.0.0.1:'+server.address().port+'/compiled.html';
+ await edge.goto(fixtureUrl+'#empty');await edge.locator('.ed-toggle').click();
+ await edge.locator('#status').filter({hasText:'Ревизия 1'}).waitFor();
+ const pad=edge.getByRole('button',{name:'Переместить',includeHidden:true});
+ if(await pad.isVisible()) await pad.click();
+ assert.deepEqual(errors,[]);assert.equal(await pad.isVisible(),false);
+ await edge.getByRole('button',{name:'+ Общий объект',exact:true}).click();
+ await edge.locator('#shared-name').fill('Первый объект');await edge.locator('#create-shared').click();
+ await edge.locator('#save').click();await edge.waitForFunction(()=>fixture.scene().objects.length===1);
+ await edge.goto(fixtureUrl+'#appearances');await edge.reload();
+ await edge.locator('.ed-toggle').click();
+ await edge.getByRole('button',{name:'+ Общий объект',exact:true}).click();
+ await edge.locator('#appearance').selectOption({index:1});
+ await edge.locator('#attach-shared').click();await edge.locator('[data-action="save"]').click();
+ await edge.waitForFunction(()=>fixture.saved().floors[0].objects[1].scene_object_id==='plant:proof');
+ await edge.locator('button[data-type="chair"]').click();
+ await edge.locator('[data-action="save"]').click();
+ await edge.waitForFunction(()=>fixture.saved().floors[0].objects.length===3);
+ assert.deepEqual(await edge.evaluate(()=>fixture.saved().floors[0].objects.slice(0,2).map(o=>o.x)),[1,3]);
+ assert.deepEqual(errors,[]);
+ log('empty scene first object and saving with two bound appearances verified');
+ await edge.close();
 } finally {await browser.close();server.close();}
