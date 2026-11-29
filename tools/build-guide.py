@@ -157,6 +157,8 @@ def md(text):
             widths = [WIDTH / n] * n
             if n == 2:
                 widths = [WIDTH * 0.26, WIDTH * 0.74]
+            elif n == 3 and rows[0][0] == "Требование":
+                widths = [WIDTH * 0.20, WIDTH * 0.43, WIDTH * 0.37]
             data = [
                 [para(c, "th" if r == 0 else "cell") for c in row]
                 for r, row in enumerate(rows)

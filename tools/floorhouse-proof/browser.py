@@ -4,6 +4,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import shutil
+import sys
 from threading import Thread
 
 from playwright.sync_api import sync_playwright, expect
@@ -47,10 +48,23 @@ def verify(browser, width, output):
     assert set(page.evaluate("fixture.commands")) == {"spatial_scene/get", "spatial_scene/replace", "spatial_scene/nearby"}
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.screenshot(path=output/f"metric-{width}.png", full_page=True)
+    page.evaluate("fixture.defer()")
+    page.locator("#radius").fill("1")
+    page.locator("#near").click()
+    page.locator("#radius").fill("2")
+    page.locator("#near").click()
+    page.wait_for_function("fixture.pending.length === 2")
+    page.evaluate("fixture.resolve(1, 'Актуальный')")
+    expect(page.locator("#results")).to_contain_text("Актуальный")
+    page.evaluate("fixture.resolve(0, 'Старый')")
+    expect(page.locator("#results")).not_to_contain_text("Старый")
+    obj.select_option("plant:palm")
+    expect(page.locator("#results")).to_be_empty()
     page.close()
 
 
-if __name__ == "__main__":
+def main(log):
+    global url
     parser=argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, required=True)
     args=parser.parse_args()
@@ -61,6 +75,14 @@ if __name__ == "__main__":
         with sync_playwright() as playwright:
             browser=playwright.chromium.launch(executable_path=shutil.which("chromium") or shutil.which("google-chrome"))
             for width in (360,1024):
+                log(f"checking synthetic browser at {width}px")
                 verify(browser,width,args.out)
             browser.close()
         server.shutdown()
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(ROOT/"tools"))
+    from floorhouse_log import progress
+    with progress("floorhouse-browser") as log:
+        main(log)

@@ -21,6 +21,8 @@ export class FloorhouseSession {
     }
     this.client = new SpatialSceneClient(hass);
     this.sceneId = sceneId;
+    this.cardId = cardId;
+    this.dashboard = dashboard;
     this.key = 'floorhouse.scene.v1:' + JSON.stringify([dashboard, cardId, sceneId]);
     this.storage = storage;
     this.notify = notify;

@@ -182,7 +182,9 @@ export class FloorhouseSceneEditor extends HTMLElement {
     handle.onpointercancel = () => {start=null;this.fields();};
   }
   emitDraft(scene) {
-    this.dispatchEvent(new CustomEvent('floorhouse-scene-draft',{detail:scene}));
+    if(!this.session) return;
+    const {cardId,dashboard}=this.session;
+    this.dispatchEvent(new CustomEvent('floorhouse-scene-draft',{detail:{scene,cardId,dashboard}}));
   }
   startObjectDrag(event, id, cell) {
     const s=this.session, layout=s?.working?.schematic?.[id];
@@ -191,6 +193,7 @@ export class FloorhouseSceneEditor extends HTMLElement {
     event.preventDefault();
     event.stopPropagation();
     this.endPlanDrag?.();
+    if(this.$('object').value!==id) this.invalidateQuery();
     this.$('object').value=id;
     this.$('mode').value='schematic';
     this.fields();

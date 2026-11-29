@@ -1,0 +1,59 @@
+/** Copy the private compiled bundle and this fixture into one directory; only
+ * synthetic data enters the browser. Run from a project with Playwright. */
+import {chromium} from 'playwright';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {openSync, writeSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import {resolve} from 'node:path';
+import assert from 'node:assert/strict';
+const path='/tmp/floorhouse-compiled-'+randomUUID()+'.log';
+const fd=openSync(path,'wx',0o600), started=Date.now();
+const log=stage=>{
+  const line=new Date().toISOString()+' '+stage+' elapsed_ms='+(Date.now()-started)+' log='+path;
+  writeSync(fd,line+'\n');process.stderr.write(line+'\n');
+};
+log('started');
+process.on('exit',code=>log('finished rc='+code));
+const root=resolve(process.argv[2]), out=resolve(process.argv[3]);
+const server=createServer(async(req,res)=>{
+  const files={'/compiled.html':'text/html','/floorhouse-card.js':'text/javascript'};
+  if(!Object.hasOwn(files,req.url)){res.writeHead(404).end();return;}
+  try {res.setHeader('Content-Type',files[req.url]);res.end(await readFile(root+req.url));}
+  catch {res.writeHead(404).end();}
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const browser=await chromium.launch(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:{});
+try {
+ for(const width of [360,1024]) {
+  const page=await browser.newPage({viewport:{width,height:950}});
+  page.on('pageerror',err=>console.error(err.message));
+  await page.goto('http://127.0.0.1:'+server.address().port+'/compiled.html');
+  await page.locator('.ed-toggle').click();
+  await page.locator('#status').filter({hasText:'Ревизия 1'}).waitFor();
+  const handle=page.locator('.ed-layer [data-index="0"]').first();
+  await handle.scrollIntoViewIfNeeded();
+  const box=await handle.boundingBox();assert.ok(box);
+  await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+  await page.mouse.down();await page.mouse.move(box.x+box.width/2+40,box.y+box.height/2);await page.mouse.up();
+  await page.locator('#status').filter({hasText:'Есть правки'}).waitFor();
+  await page.locator('[data-action="save"]').click();
+  await page.waitForFunction(()=>fixture.scene().revision===2);
+  let scene=await page.evaluate(()=>fixture.scene());
+  assert.ok(scene.schematic['plant:proof'].x>1);assert.equal(scene.schematic['plant:proof'].extension,'keep');
+  assert.deepEqual(scene.objects[0].metric.position_m,[1,2]);
+  await page.locator('[data-action="yaml"]').click();
+  const yamlText=await page.locator('.ed-yaml-text').inputValue();
+  assert.ok(yamlText.includes('future_field') && yamlText.includes('scene_object_id') && yamlText.includes('extension'));
+  await page.screenshot({path:out+'/native-drag-yaml-'+width+'.png',fullPage:true});
+  await page.locator('#mode').selectOption('metric');await page.locator('[name="X"]').fill('3.75');
+  await page.getByRole('button',{name:'В черновик'}).click();
+  await page.locator('#save').click();await page.waitForFunction(()=>fixture.scene().revision===3);
+  const measured=await page.evaluate(()=>fixture.scene());assert.deepEqual(measured.objects[0].metric.position_m,[3.75,2]);
+  assert.deepEqual(measured.schematic,scene.schematic);
+  assert.equal(await page.evaluate(()=>fixture.requests.includes('lovelace/config/save')),false);
+  await page.screenshot({path:out+'/native-metric-'+width+'.png',fullPage:true});
+  log(width+'px: native handle, CAS, metric, unknown YAML keys verified');
+  await page.close();
+ }
+} finally {await browser.close();server.close();}
