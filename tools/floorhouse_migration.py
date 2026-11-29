@@ -1,6 +1,6 @@
 """Prepare a private FloorHouse migration, without calling HA or changing inputs.
 
-Run on the owner's host: python floorhouse_migration.py dashboard.json NEW_DIR
+Requires PyYAML. Run on the owner's host: python floorhouse_migration.py dashboard.json NEW_DIR
 The output directory must not exist. Review before an authenticated CAS/preflight
 and Lovelace save. If source changed, prepare a new migration from the new input.
 """
@@ -12,6 +12,8 @@ import math
 import os
 from pathlib import Path
 import uuid
+
+import yaml
 
 
 def serialized(value):
@@ -66,7 +68,8 @@ def prepare(dashboard, scene_id=None, now=0):
             index = len(scene["objects"])+1
             scene["objects"].append({"id":oid,"kind":kind,"label":f"{label} ({index})","capabilities":[]})
             footprint = 1 if kind == "light" else None
-            layout = {"x":coordinate(obj,"x"), "y":coordinate(obj,"y"),
+            layout = {"source_space": {"card_id": card["id"], "floor_id": floor["id"]},
+                      "x":coordinate(obj,"x"), "y":coordinate(obj,"y"),
                       "width":coordinate(obj,"w",footprint), "height":coordinate(obj,"h",footprint)}
             if "rot" in obj:
                 layout["rotation_deg"] = coordinate(obj,"rot")
@@ -81,20 +84,34 @@ def main(log):
     parser.add_argument("output", type=Path)
     args=parser.parse_args()
     log("reading private dashboard")
-    source=json.loads(args.dashboard.read_text())
-    rebound,scene=prepare(source,now=datetime.now(timezone.utc).timestamp())
+    source = json.loads(args.dashboard.read_text(encoding="utf-8"))
+    rebound, scene = prepare(source, now=datetime.now(timezone.utc).timestamp())
+    digest = hashlib.sha256(serialized(source)).hexdigest()
+    provider = {"scene_only": True, "scene_yaml_file": ".storage/floorhouse-private/room-scene.yaml"}
+    files = {}
+    for name, value in (("dashboard-before.json", source), ("dashboard-after.json", rebound),
+                        ("provider.json", provider)):
+        files[name] = (json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
+    payload = yaml.safe_dump(scene, allow_unicode=True, sort_keys=False)
+    if yaml.safe_load(payload) != scene:
+        raise ValueError("Scene did not round-trip through YAML")
+    files["room-scene.yaml"] = payload.encode("utf-8")
     log(f"writing migration for {len(scene['objects'])} schematic objects")
     args.output.mkdir(mode=0o700)
-    # JSON is a subset of YAML. Avoid a runtime PyYAML dependency for the offline helper.
-    for name,value in (("dashboard-before.json",source),("dashboard-after.json",rebound),
-                       ("room-scene.yaml",scene),("provider.json",{"scene_only":True,
-                        "scene_yaml_file":".storage/floorhouse-private/room-scene.yaml"})):
-        path=args.output/name
-        with os.fdopen(os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"w") as out:
-            json.dump(value,out,ensure_ascii=False,indent=2,allow_nan=False)
-            out.write("\n")
+    created = []
+    try:
+        for name, data in files.items():
+            path = args.output / name
+            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+                created.append(path)
+                out.write(data)
+    except BaseException:
+        for path in reversed(created):
+            path.unlink()
+        args.output.rmdir()
+        raise
     print("Prepared", len(scene["objects"]), "schematic objects; zero measurements.")
-    print("Expected source SHA256:",hashlib.sha256(serialized(source)).hexdigest())
+    print("Expected source SHA256:", digest)
 
 
 if __name__=="__main__":

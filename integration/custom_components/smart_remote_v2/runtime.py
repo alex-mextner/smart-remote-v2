@@ -237,7 +237,7 @@ class Runtime:
             raise OSError("Scene publication is pending or faulted; effects are paused")
 
     def matching_voice_release(self, ieee, packet):
-        if packet.action != 9:
+        if packet.kind != 1 or packet.action != 9:
             return False
         press = self.voice_presses.get(ieee)
         target = self.bindings.get(packet.target_slot)
@@ -250,7 +250,8 @@ class Runtime:
         while True:
             p, received = await q.get()
             try:
-                result = self.gate.admit(i, p, received, time.monotonic())
+                press = self.voice_presses.get(i) if self.matching_voice_release(i, p) else None
+                result = self.gate.admit(i, p, received, time.monotonic(), matched_voice_release=press is not None)
                 if result == "hello":
                     await self.persist()
                     try:
@@ -279,14 +280,14 @@ class Runtime:
                 # Persist discrete side-effect sequence before calling any device.
                 if p.action not in (17, 20):
                     await self.persist()
-                release = self.matching_voice_release(i, p)
+                release = press is not None and self.voice_presses.get(i) is press
                 if p.target_slot not in self.bindings or (
                     p.scene_revision != self.scene.revision and not release
                 ):
                     await self.ack(i, p, 1)
                     self.diagnostic(i, "scene_mismatch")
                     continue
-                if (time.monotonic() - received) * 1000 > p.ttl_ms:
+                if not release and (time.monotonic() - received) * 1000 > p.ttl_ms:
                     await self.ack(i, p, 1)
                     self.diagnostic(i, "expired")
                     continue
@@ -299,10 +300,11 @@ class Runtime:
                             self.guard_storage()
                     else:
                         self.guard_storage()
+                    if release and (self.voice_presses.get(i) is not press or not self.matching_voice_release(i, p)):
+                        raise ValueError("active voice press changed before release")
                     stale = p.scene_revision != self.scene.revision
                     if (
-                        (stale and not release)
-                        or (time.monotonic() - received) * 1000 > p.ttl_ms
+                        not release and (stale or (time.monotonic() - received) * 1000 > p.ttl_ms)
                     ):
                         raise ValueError(
                             "intent expired or scene changed before routing"
@@ -316,9 +318,8 @@ class Runtime:
                     snapshot = self.pending_values.snapshot(
                         t.entity_id, actual, time.monotonic()
                     )
-                    if stale:
-                        # Only close this saved press. An old revision may never
-                        # select a target or invoke arbitrary action overrides.
+                    if release:
+                        # Original press cleanup never selects or overrides a target.
                         a = gateway.Action(event="voice_stop", data={"object_id": t.object_id})
                     else:
                         a = gateway.route(t, p.action, p.x, p.y, snapshot)
@@ -569,7 +570,7 @@ class Runtime:
                     raise ValueError("release does not match the active voice press")
                 await self.close_voice_press(i, press)
                 return
-            await self.dispatch_voice_event(a.event, data)
+            await self.dispatch_event(a.event, data, t.object_id)
 
     async def close_voice_on_hello(self, ieee, packet):
         press = self.voice_presses.get(ieee)
@@ -581,16 +582,16 @@ class Runtime:
 
     async def close_voice_press(self, ieee, press):
         del self.voice_presses[ieee]
-        await self.dispatch_voice_event("voice_stop", {
+        await self.dispatch_event("voice_stop", {
             "ieee": ieee, "object_id": press.object_id, "press_id": press.press_id,
             "session": press.session, "scene_revision": press.revision, "target_slot": press.slot,
-        })
+        }, press.object_id)
 
-    async def dispatch_voice_event(self, event, data):
+    async def dispatch_event(self, event, data, object_id):
         self.hass.bus.async_fire(DOMAIN + "_" + event, data)
         service = self.config.get(event + "_service")
         if service:
-            await self.configured_service(service, {"object_id": data["object_id"]})
+            await self.configured_service(service, {"object_id": object_id})
 
     async def configured_service(self, spec, extra):
         # Only local administrator configuration chooses a service destination.

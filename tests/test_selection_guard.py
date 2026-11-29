@@ -171,6 +171,50 @@ class SelectionGuardTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(stopped), 1)
         self.assertFalse(self.calls)
 
+    async def test_expired_voice_release_closes_only_original_press(self):
+        rt = await self.boot()
+        stopped = []
+        self.hass.bus.async_listen("smart_remote_v2_voice_stop", callback(lambda e: stopped.append(e.data)))
+        intent = lambda action: fixtures.RuntimeRegressions.intent(self, rt, action)
+        for already_expired in (False, True):
+            await intent(8)
+            press = rt.voice_presses[IEEE]
+            sequence = self.next_seq
+            self.next_seq += 1
+            stop = wire.Packet(1, 1, SESSION, sequence, press.revision, press.slot, 9, 0, 0, 0, 100, 100)
+            clock = SimpleNamespace(monotonic=Mock(return_value=100.2 if already_expired else 100.0), time=time.time)
+            with patch("custom_components.smart_remote_v2.runtime.time", clock):
+                async with rt.persist_lock:
+                    rt.queues[IEEE].put_nowait((stop, 100.0))
+                    await self.until(lambda: rt.gate.devices[IEEE]["last"] == sequence)
+                    clock.monotonic.return_value = 100.2
+                await self.until(lambda: any(e["press_id"] == press.press_id for e in stopped))
+                self.assertEqual(rt.gate.admit(IEEE, stop, 100, 100.2, matched_voice_release=True), "duplicate_or_old")
+                from dataclasses import replace
+                for action in (7, 8):
+                    self.assertEqual(rt.gate.admit(IEEE, replace(stop, action=action, sequence=sequence+1), 100, 100.2, matched_voice_release=True), "expired")
+                self.assertEqual(rt.gate.admit(IEEE, replace(stop, session=SESSION+1), 100, 100.2, matched_voice_release=True), "unknown_session")
+                self.assertEqual(rt.gate.admit("unknown", stop, 100, 100.2, matched_voice_release=True), "unpaired")
+                self.assertEqual(rt.gate.admit(IEEE, stop, 101, 100, matched_voice_release=True), "expired")
+            self.assertEqual(sum(e["press_id"] == press.press_id for e in stopped), 1)
+            self.assertNotIn(IEEE, rt.voice_presses)
+
+    async def test_vacuum_info_service_receives_target_identity(self):
+        cfg = copy.deepcopy(self.config)
+        cfg["vacuum_info_service"] = {"domain": "script", "service": "summary"}
+        next(t for t in cfg["targets"] if t["slot"] == 10)["capabilities"] |= 1 << 1
+        self.hass.states.async_set("vacuum.demo_robot", "docked")
+        rt = await self.boot(config=cfg)
+        seen = []
+        self.hass.bus.async_listen("smart_remote_v2_vacuum_info", callback(lambda e: seen.append(dict(e.data))))
+        from unittest.mock import AsyncMock
+        with patch.object(rt, "configured_service", new_callable=AsyncMock) as service:
+            await fixtures.RuntimeRegressions.intent(self, rt, 5, slot=10)
+            await self.until(lambda: bool(seen))
+            self.assertEqual(seen, [{"ieee": IEEE, "entity_id": rt.bindings[10].entity_id}])
+            service.assert_awaited_once_with(cfg["vacuum_info_service"], {"object_id": rt.bindings[10].object_id})
+            self.assertEqual(self.frames(2)[-1].x, 0)
+
     async def test_accepted_hello_closes_only_its_original_press(self):
         other = "00:11:22:33:44:55:66:88"
         cfg = copy.deepcopy(self.config)

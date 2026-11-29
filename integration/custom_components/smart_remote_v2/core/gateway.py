@@ -286,14 +286,16 @@ class SessionGate:
     def export(self):
         return copy.deepcopy(self.devices)
 
-    def admit(self, ieee: str, p: Packet, received_at: float, now: float) -> str:
+    def admit(self, ieee: str, p: Packet, received_at: float, now: float, *, matched_voice_release=False) -> str:
         ieee = ieee.lower()
         if ieee not in self.paired:
             return "unpaired"
         if (
             not all(math.isfinite(v) for v in (received_at, now))
             or now < received_at
-            or (now - received_at) * 1000 > p.ttl_ms
+            or not 1 <= p.ttl_ms <= 10000
+            or ((now - received_at) * 1000 > p.ttl_ms
+                and not (matched_voice_release and p.kind == 1 and p.action == 9))
         ):
             return "expired"
         d = self.devices.get(ieee)
