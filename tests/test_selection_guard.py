@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import time
 import unittest
 from unittest.mock import Mock, patch
+from homeassistant.core import callback
 
 import test_runtime as fixtures
 from custom_components.smart_remote_v2.runtime import Runtime
@@ -135,7 +136,7 @@ class SelectionGuardTests(unittest.IsolatedAsyncioTestCase):
         rt.storage = store
         intent = lambda action, **kw: fixtures.RuntimeRegressions.intent(self, rt, action, **kw)
         stopped = []
-        self.hass.bus.async_listen("smart_remote_v2_voice_stop", lambda event: stopped.append(event.data))
+        self.hass.bus.async_listen("smart_remote_v2_voice_stop", callback(lambda event: stopped.append(event.data)))
         await intent(8)
         press = rt.voice_presses[IEEE]
         started, release = asyncio.Event(), asyncio.Event()
@@ -156,6 +157,7 @@ class SelectionGuardTests(unittest.IsolatedAsyncioTestCase):
             await save
             packet = await stop
         self.assertEqual(self.frames(2)[-1].x, 0)
+        await self.until(lambda: len(stopped) >= 1)
         self.assertEqual([event["press_id"] for event in stopped], [press.press_id])
         self.assertNotIn(IEEE, rt.voice_presses)
         self.emit(packet)
@@ -175,7 +177,7 @@ class SelectionGuardTests(unittest.IsolatedAsyncioTestCase):
         cfg["remotes"].append({"ieee":other})
         rt = await self.boot(config=cfg)
         stopped = []
-        self.hass.bus.async_listen("smart_remote_v2_voice_stop", lambda event: stopped.append(event.data))
+        self.hass.bus.async_listen("smart_remote_v2_voice_stop", callback(lambda event: stopped.append(event.data)))
 
         def emit_to(ieee, packet):
             self.hass.bus.async_fire("zha_event", {"device_ieee":ieee, "endpoint_id":1,
@@ -205,11 +207,13 @@ class SelectionGuardTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stopped, [])
         await hello(IEEE, SESSION, 4)  # wrap, genuinely later than START
         await hello(IEEE, SESSION, 4)
+        await self.until(lambda: len(stopped) >= 1)
         self.assertEqual([event["press_id"] for event in stopped], [press.press_id])
         second = await start(IEEE, 2, 5)
         await hello(IEEE, SESSION, 4)  # delayed duplicate from the first release
         self.assertIn(IEEE, rt.voice_presses)
         await hello(IEEE, SESSION+1, 0)
+        await self.until(lambda: len(stopped) >= 2)
         self.assertEqual([event["press_id"] for event in stopped], [press.press_id, second.press_id])
         self.assertTrue(all(event["session"]==SESSION and event["ieee"]==IEEE for event in stopped))
         self.assertEqual(rt.voice_presses[other], other_press)
@@ -233,7 +237,7 @@ class SelectionGuardTests(unittest.IsolatedAsyncioTestCase):
         await self.until(lambda: len(rt.voice_presses)==2)
         expected = {ieee: press.press_id for ieee, press in rt.voice_presses.items()}
         stopped, services = [], []
-        self.hass.bus.async_listen("smart_remote_v2_voice_stop", lambda event: stopped.append(event.data))
+        self.hass.bus.async_listen("smart_remote_v2_voice_stop", callback(lambda event: stopped.append(event.data)))
         async def fail_first(spec, extra):
             services.append(extra)
             if len(services)==1:
@@ -256,6 +260,7 @@ class SelectionGuardTests(unittest.IsolatedAsyncioTestCase):
         edges = []
         for event in ("start","stop"):
             for target in (object_a, object_b):
+                @callback
                 def consume(message, event=event, target=target):
                     if message.data["object_id"] == target:
                         edges.append((message.data["ieee"],target,event,message.data["press_id"]))
@@ -277,6 +282,7 @@ class SelectionGuardTests(unittest.IsolatedAsyncioTestCase):
         b = rt.voice_presses[IEEE].press_id
         self.emit(wire.Packet(1,1,SESSION,11,rt.scene.revision,1,9,0,0,0,1000,110))
         await intent(9,2,13)
+        await self.until(lambda: sum(edge[0]==IEEE for edge in edges) >= 4)
         self.assertEqual([edge[1:] for edge in edges if edge[0]==IEEE],
                          [(object_a,"start",a),(object_a,"stop",a),(object_b,"start",b),(object_b,"stop",b)])
         self.assertEqual(rt.voice_presses[other],other_press)
@@ -286,6 +292,7 @@ class SelectionGuardTests(unittest.IsolatedAsyncioTestCase):
             await intent(8,2,15)
         self.assertNotIn(IEEE,rt.voice_presses)
         self.assertEqual(self.frames(2)[-1].x,2)
+        await self.until(lambda: sum(edge[0]==IEEE for edge in edges) >= 6)
         self.assertEqual([edge[1:3] for edge in edges if edge[0]==IEEE][-2:],
                          [(object_a,"start"),(object_a,"stop")])
         self.assertEqual(rt.voice_presses[other],other_press)
