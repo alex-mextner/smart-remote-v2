@@ -1,0 +1,83 @@
+"""Private YAML authority, with the real HA config-entry lifecycle."""
+import copy
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import patch
+
+import yaml
+
+import test_runtime as fixtures
+from custom_components.smart_remote_v2 import async_setup_entry, async_unload_entry
+from custom_components.smart_remote_v2.const import DOMAIN
+from custom_components.smart_remote_v2.core.scene import RevisionConflict
+from custom_components.smart_remote_v2.scene_yaml import YamlSceneState, read_scene
+
+
+class FloorhouseYamlTests(IsolatedAsyncioTestCase):
+    asyncSetUp = fixtures.RuntimeRegressions.asyncSetUp
+    asyncTearDown = fixtures.RuntimeRegressions.asyncTearDown
+
+    def configure_yaml(self):
+        root = Path(self.hass.config.config_dir)
+        self.path = root / "floorhouse.yaml"
+        self.path.write_text(yaml.safe_dump(self.seed))
+        (root / "provider.json").write_text(json.dumps(
+            {"scene_only": True, "scene_yaml_file": self.path.name}))
+        self.entry = SimpleNamespace(data={"bindings_file": "provider.json"})
+
+    async def test_cas_yaml_is_only_authority_and_retains_extensions(self):
+        self.configure_yaml()
+        await async_setup_entry(self.hass, self.entry)
+        runtime = self.hass.data[DOMAIN]
+        candidate = runtime.scene.snapshot()
+        candidate['schematic']['plant:fern']['x'] += 5
+        candidate['operator_extension'] = {'group': 'synthetic'}
+        saved = await runtime.replace_scene(candidate, candidate['revision'])
+        self.assertEqual(read_scene(self.path), saved)
+        marker = json.loads(Path(self.hass.config.path('.storage', DOMAIN + '_durable.json')).read_text())
+        self.assertNotIn('scene', marker['data'])
+        inode = self.path.stat().st_ino
+        await async_unload_entry(self.hass, self.entry)
+        self.assertEqual(self.path.stat().st_ino, inode)
+        await async_setup_entry(self.hass, self.entry)
+        self.assertEqual(self.hass.data[DOMAIN].scene.snapshot(), saved)
+        self.assertEqual(self.radio, [])
+        self.assertEqual(self.calls, [])
+
+    async def test_external_drift_and_failed_write_preserve_published_scene(self):
+        self.configure_yaml()
+        await async_setup_entry(self.hass, self.entry)
+        runtime = self.hass.data[DOMAIN]
+        before = runtime.scene.snapshot()
+        candidate = copy.deepcopy(before)
+        candidate['schematic']['plant:fern']['x'] += 2
+        with patch('os.replace', side_effect=OSError('disk')):
+            with self.assertRaises(OSError):
+                await runtime.replace_scene(candidate, before['revision'])
+        self.assertEqual(runtime.scene.snapshot(), before)
+        self.assertEqual(read_scene(self.path), before)
+        # A reload is needed after an uncertain filesystem write.
+        with self.assertRaises(OSError):
+            await async_unload_entry(self.hass, self.entry)
+        await async_setup_entry(self.hass, self.entry)
+        runtime = self.hass.data[DOMAIN]
+        self.path.write_text(yaml.safe_dump(candidate))
+        with self.assertRaises(RevisionConflict):
+            await runtime.replace_scene(candidate, before['revision'])
+        self.assertEqual(runtime.scene.snapshot(), before)
+
+    async def test_unstarted_provider_is_never_exposed(self):
+        self.configure_yaml()
+        with patch.object(YamlSceneState, 'async_save', side_effect=OSError('bad disk')):
+            with self.assertRaisesRegex(OSError, 'bad disk'):
+                await async_setup_entry(self.hass, self.entry)
+        self.assertNotIn(DOMAIN, self.hass.data)
+
+    async def test_duplicate_keys_and_aliases_are_rejected(self):
+        self.configure_yaml()
+        for invalid in ['revision: 1\nrevision: 2', 'a: &a 4\nb: *a']:
+            self.path.write_text(invalid)
+            with self.assertRaises(ValueError):
+                read_scene(self.path)

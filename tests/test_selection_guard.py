@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 import test_runtime as fixtures
 from custom_components.smart_remote_v2.runtime import Runtime
-from custom_components.smart_remote_v2.core import scene
+from custom_components.smart_remote_v2.core import scene, wire
 
 IEEE, SESSION = fixtures.IEEE, fixtures.SESSION
 
@@ -64,6 +64,64 @@ class SelectionGuardTests(unittest.IsolatedAsyncioTestCase):
                 rt.radio_locks[IEEE].release()
             await self.until(lambda:not rt.background)
         self.assertEqual(sent,[])
+
+    async def test_finder_expiration_during_persistence_or_radio_wait(self):
+        rt = await self.boot()
+        sent = []
+
+        async def command(_, payload, **kwargs):
+            sent.append(wire.decode(payload))
+
+        cluster = SimpleNamespace(server_commands={1: object()}, command=command)
+        device = SimpleNamespace(manufacturer="Ultra DIY", model="SmartRemoteV2",
+            endpoints={1: SimpleNamespace(in_clusters={0xFC31: cluster})})
+        gateway = SimpleNamespace(application_controller=SimpleNamespace(
+            get_device=Mock(return_value=device)))
+        rt.send = Runtime.send.__get__(rt, Runtime)
+        clock = Mock(wraps=time.monotonic)
+        with (
+            patch("homeassistant.components.zha.helpers.get_zha_gateway", return_value=gateway),
+            patch("custom_components.smart_remote_v2.runtime.time", SimpleNamespace(monotonic=clock)),
+        ):
+            for lock in (rt.persist_lock, rt.radio_locks[IEEE]):
+                with self.subTest(lock=lock):
+                    clock.return_value = 100
+                    async with lock:
+                        finder = asyncio.create_task(rt.find(IEEE, 4))
+                        await asyncio.sleep(0)
+                        self.assertFalse(finder.done())
+                        clock.return_value = 106
+                    with self.assertRaisesRegex(ValueError, "expired"):
+                        await finder
+                    self.assertFalse(sent)
+
+            clock.return_value = 200
+            async with rt.radio_locks[IEEE]:
+                finder = asyncio.create_task(rt.find(IEEE, 4))
+                await self.until(lambda: bool(rt.send_checks))
+                clock.return_value = 201
+            await finder
+            await rt.control(IEEE, 24, ttl_ms=5000)
+        self.assertEqual([(p.action, p.ttl_ms) for p in sent], [(22, 4000), (24, 5000)])
+
+    async def test_ha_voice_edges_share_start_identity(self):
+        rt = await self.boot()
+        received = []
+        for action in ("start", "stop"):
+            self.hass.bus.async_listen(
+                f"smart_remote_v2_voice_{action}", lambda event: received.append(event.data)
+            )
+        for sequence, action in enumerate((8, 9, 8, 9), start=1):
+            self.emit(wire.Packet(
+                1, 1, SESSION, sequence, rt.scene.revision, 1, action, 0, 0, 0, 1000, 0
+            ))
+        await self.until(lambda: len(received) == 4)
+        self.assertEqual([event.get("press_id") for event in received], [
+            "0011223344556677_11223344_00000001",
+            "0011223344556677_11223344_00000001",
+            "0011223344556677_11223344_00000003",
+            "0011223344556677_11223344_00000003",
+        ])
 
     async def test_automatic_selection_carries_epoch_and_source_uptime(self):
         rt,pose=await self.pointing()

@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
+import tempfile
 import time
 
 from aiohttp import web
@@ -18,6 +20,7 @@ CHUNK = 8192
 BYTES_PER_SECOND = 16000
 MAX_SECONDS = 15
 LOG = logging.getLogger("smart_remote.voice")
+PRESS_ID = re.compile(r"[0-9a-f]{16}_[0-9a-f]{8}_[0-9a-f]{8}")
 
 
 def television(host, directory):
@@ -171,7 +174,7 @@ async def stream_voice(remote, open_capture, stopped, *, max_seconds=MAX_SECONDS
                 await asyncio.gather(task, release, return_exceptions=True)
 
     try:
-        async with asyncio.timeout(max_seconds + 1):
+        async with asyncio.timeout(max_seconds):
             await session()
     finally:
         remote.disconnect()
@@ -182,32 +185,97 @@ class VoiceController:
         self.run = run
         self.task = None
         self.stop_event = None
-        self.last = -1
+        self.started_at_ms = time.time_ns() // 1_000_000
+        self.legacy_last = (-1, False)
+        self.last_press_by_source = {}
+        self.last_boot_by_handset = {}
+        self.active_press = None
+        self.active_stamp = -1
         self.seen = {}
         self.last_error = None
 
-    def control(self, action, stamp, event_id):
-        if event_id in self.seen or stamp < self.last:
+    def control(self, action, stamp, event_id, press_id=None):
+        if event_id in self.seen or stamp <= self.started_at_ms:
             return "duplicate_or_old"
+
+        stopping = action == "stop"
+        source = press_id.rsplit("_", 1)[0] if press_id else None
+        if source is None:
+            last_stamp, last_stopped = self.legacy_last
+            if stamp < last_stamp or (stamp == last_stamp and last_stopped):
+                return "duplicate_or_old"
+        else:
+            handset = source.split("_", 1)[0]
+            current_boot, current_stamp = self.last_boot_by_handset.get(
+                handset, (source, -1)
+            )
+            if current_boot != source and stamp <= current_stamp:
+                return "duplicate_or_old"
+            previous_press, _, previous_stopped = self.last_press_by_source.get(
+                source, ("", -1, False)
+            )
+            if press_id < previous_press or (
+                press_id == previous_press and (not stopping or previous_stopped)
+            ):
+                return "duplicate_or_old"
+
+        now = time.time_ns() // 1_000_000
         self.seen = {
-            ident: when for ident, when in self.seen.items() if stamp - when <= 2000
+            ident: when for ident, when in self.seen.items() if now - when <= 2000
         }
         if len(self.seen) >= 512:
             return "rate_limited"
         self.seen[event_id] = stamp
-        self.last = stamp
-        if action == "stop":
-            if self.stop_event:
+        self.last_press_by_source = {
+            key: state for key, state in self.last_press_by_source.items()
+            if now - state[1] <= 2000 or (
+                self.active_press is not None
+                and self.active_press.startswith(key + "_")
+            )
+        }
+        if source is None:
+            self.legacy_last = (stamp, stopping)
+        else:
+            self.last_boot_by_handset = {
+                key: state for key, state in self.last_boot_by_handset.items()
+                if now - state[1] <= 2000
+            }
+            self.last_boot_by_handset[handset] = (source, max(stamp, current_stamp))
+            self.last_press_by_source[source] = (press_id, stamp, stopping)
+
+        previous = self.task
+        active = previous and not previous.done() and not self.stop_event.is_set()
+        # A later press or release from the same boot means the physical
+        # button was released, even if that earlier release did not arrive.
+        same_source = (
+            self.active_press is None if source is None else
+            self.active_press is not None and self.active_press.startswith(source + "_")
+        )
+        same_handset_after_reboot = (
+            source is not None
+            and self.active_press is not None
+            and handset == self.active_press.split("_", 1)[0]
+            and stamp > self.active_stamp
+        )
+        if stopping:
+            if active and (same_source or same_handset_after_reboot):
                 self.stop_event.set()
             return "stopping"
-        if self.task and not self.task.done():
-            return "busy"
+        if active:
+            if source is None or not (same_source or same_handset_after_reboot):
+                return "busy"
+            self.stop_event.set()
+        self.active_press = press_id
+        self.active_stamp = stamp
         self.last_error = None
-        self.stop_event = asyncio.Event()
+        stopped = self.stop_event = asyncio.Event()
 
         async def run():
             try:
-                await self.run(self.stop_event)
+                if previous:
+                    await previous
+                if not stopped.is_set():
+                    await self.run(stopped)
             except Exception as exc:
                 self.last_error = type(exc).__name__
                 LOG.error("Voice session failed: %s", self.last_error)
@@ -228,22 +296,26 @@ def application(controller, token, object_id):
     async def post(request):
         data = await read_request(request, token)
         if (
-            set(data) != {"object_id", "event_id", "issued_at_ms"}
+            set(data) - {"press_id"} != {"object_id", "event_id", "issued_at_ms"}
             or data["object_id"] != object_id
         ):
             raise web.HTTPBadRequest(text="Unconfigured target or fields")
         stamp, ident = data["issued_at_ms"], data["event_id"]
+        press_id = data.get("press_id")
         if (
             type(stamp) is not int
             or not isinstance(ident, str)
             or not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", ident)
+            or ("press_id" in data and (
+                not isinstance(press_id, str) or not PRESS_ID.fullmatch(press_id)
+            ))
         ):
             raise web.HTTPBadRequest(text="Invalid event identity")
         age = time.time_ns() // 1_000_000 - stamp
         if not 0 <= age <= 2000:
             raise web.HTTPBadRequest(text="Stale event; check host clocks")
         return web.json_response(
-            {"status": controller.control(request.match_info["action"], stamp, ident)}
+            {"status": controller.control(request.match_info["action"], stamp, ident, press_id)}
         )
 
     async def cleanup(_):
@@ -254,7 +326,7 @@ def application(controller, token, object_id):
     return app
 
 
-def main():
+def run_cli():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--host", required=True, help="Explicit Android TV host on trusted network"
@@ -320,6 +392,34 @@ def main():
             ),
             args,
         )
+
+
+def main():
+    with tempfile.NamedTemporaryFile(
+        mode="w", dir="/tmp", prefix="smart-remote-voice-", suffix=".log", delete=False
+    ) as log:
+        handler = logging.StreamHandler(log)
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+        terminal = logging.StreamHandler(sys.stderr)
+        terminal.setLevel(logging.ERROR)
+        LOG.addHandler(handler)
+        LOG.addHandler(terminal)
+        LOG.setLevel(logging.INFO)
+        started = time.monotonic()
+        try:
+            print(f"Voice bridge starting. Log: {log.name}", file=sys.stderr)
+            LOG.info("Voice bridge starting")
+            run_cli()
+        except BaseException as exc:
+            LOG.error("Voice bridge exited with %s", type(exc).__name__)
+            raise
+        finally:
+            LOG.info("Voice bridge finished after %.2f seconds", time.monotonic() - started)
+            print(f"Voice bridge finished. Log: {log.name}", file=sys.stderr)
+            LOG.removeHandler(handler)
+            LOG.removeHandler(terminal)
+            handler.close()
+            terminal.close()
 
 
 if __name__ == "__main__":

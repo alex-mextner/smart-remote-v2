@@ -1,0 +1,113 @@
+"""Git-backed scene for a standalone provider. HA is the sole live writer."""
+
+import asyncio
+import copy
+import fcntl
+import json
+import os
+from pathlib import Path
+import stat
+import tempfile
+
+import yaml
+
+from .core.scene import RevisionConflict, SceneStore
+
+LIMIT = 1_048_576
+
+
+class SceneLoader(yaml.SafeLoader):
+    """Accept only plain JSON-compatible data, with no implicit duplicate keys."""
+
+    def construct_mapping(self, node, deep=False):
+        keys = set()
+        for key_node, _ in node.value:
+            key = self.construct_object(key_node)
+            if not isinstance(key, str) or key in keys:
+                raise ValueError("Scene YAML requires unique string keys")
+            keys.add(key)
+        return super().construct_mapping(node, deep=deep)
+
+
+def read_scene(path):
+    with path.open("rb") as stream:
+        raw = stream.read(LIMIT + 1)
+    if len(raw) > LIMIT:
+        raise ValueError("Scene YAML too large")
+    for token in yaml.scan(raw, Loader=SceneLoader):
+        if isinstance(token, (yaml.AnchorToken, yaml.AliasToken, yaml.TagToken)):
+            raise ValueError("Scene YAML cannot use anchors, aliases or tags")
+    scene = yaml.load(raw, Loader=SceneLoader)
+    json.dumps(scene, allow_nan=False)
+    return SceneStore(scene).snapshot()
+
+
+class YamlSceneState:
+    def __init__(self, hass, path, base):
+        self.hass = hass
+        self.path = path
+        self.base = base
+        self.faulted = False
+
+    def _save(self, candidate):
+        if self.faulted:
+            raise OSError("Reload the scene provider after a persistence failure")
+        # Use a stable adjacent lock across replace(2). Offline git deployment
+        # must stop/unload the provider before replacing a live scene.
+        lock = os.open(str(self.path) + ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if read_scene(self.path) != self.base:
+                raise RevisionConflict("Scene YAML changed on disk; reload the provider")
+            if candidate == self.base:
+                return
+            if (candidate["scene_id"] != self.base["scene_id"]
+                    or candidate["revision"] != self.base["revision"] + 1):
+                raise RevisionConflict("Scene identity or revision changed")
+            raw = yaml.safe_dump(candidate, allow_unicode=True, sort_keys=False).encode()
+            if len(raw) > LIMIT:
+                raise ValueError("Scene YAML too large")
+            fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=self.path.name + ".")
+            try:
+                with os.fdopen(fd, "wb") as stream:
+                    stream.write(raw)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(tmp, self.path)
+                directory = os.open(self.path.parent, os.O_DIRECTORY)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
+                self.base = copy.deepcopy(candidate)
+            except OSError:
+                self.faulted = True
+                raise
+            finally:
+                Path(tmp).unlink(missing_ok=True)
+        finally:
+            os.close(lock)
+
+    async def async_save(self, data):
+        pending = self.hass.async_add_executor_job(self._save, data["scene"])
+        cancelled = False
+        while not pending.done():
+            try:
+                await asyncio.shield(pending)
+            except asyncio.CancelledError:
+                cancelled = True
+        pending.result()
+        if cancelled:
+            # The caller will not publish; fail closed until reload reconciles disk.
+            self.faulted = True
+            raise asyncio.CancelledError
+
+
+def yaml_path(root, filename):
+    relative = Path(filename)
+    path = root / relative
+    if (relative.is_absolute() or ".." in relative.parts
+            or path.suffix.lower() not in (".yml", ".yaml")
+            or path.resolve() != root.resolve() / relative or not stat.S_ISREG(path.stat().st_mode)):
+        raise ValueError("Expected a regular private YAML file under the HA config directory")
+    return path

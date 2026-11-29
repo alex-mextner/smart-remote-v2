@@ -15,3 +15,5 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic -DBMM150_USE_FLOATING_POINT -I main 
 "$testbin"
 cc -std=c11 -Wall -Wextra -Werror -pedantic -I main tests/pose.c -o "$testbin"
 "$testbin"
+cc -std=c11 -Wall -Wextra -Werror -pedantic -I main tests/link.c -o "$testbin"
+"$testbin"

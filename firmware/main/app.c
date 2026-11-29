@@ -22,6 +22,7 @@ LV_FONT_DECLARE(remote_font);
 void beacon_init(void);
 void beacon_enable(bool enabled);
 static gesture_t g;
+static link_sync_t link_state;
 static staging_t staging;
 static scene_t active;
 static selection_request_t pending_selection;
@@ -36,9 +37,8 @@ static int ui_width, ui_height;
 static target_t last_recipient, held_target;
 static uint8_t held, raw_keys, chosen;
 static uint32_t raw_since, back_since;
-static bool back_menu, picker, needs_sync = true, scroll_mode, browser_active, ignore_touch, ring,
+static bool back_menu, picker, scroll_mode, browser_active, ring,
                                physical_fault;
-static bool armed;
 static lv_obj_t *title, *status, *state_label, *footer, *disc, *guides, *swatches[4], *list_scroll,
     *list_text;
 static lv_point_t origin, point;
@@ -47,7 +47,7 @@ static attitude_t attitude;
 static uint32_t now_ms(void) { return esp_timer_get_time() / 1000; }
 static void describe(void) {
     const char *label =
-        (active.count && !needs_sync) ? active.entries[chosen].label : "Waiting for targets";
+        (active.count && link_state.ready) ? active.entries[chosen].label : "Waiting for targets";
     lv_label_set_text(title, label);
     lv_label_set_text(status,
                       board_charge_verified() ? status_text : "PMU fault: disconnect battery");
@@ -80,7 +80,8 @@ static void send_action(target_t target, enum action a, int x, int y) {
         a = x > 0 ? UP : DOWN;
         x = 0;
     }
-    if (needs_sync || !allowed(target, a))
+    if (!link_state.ready || !link_current(link_state.generation, radio_generation()) ||
+        !allowed(target, a))
         return;
     if (a == POINTER && scroll_mode) {
         a = SCROLL;
@@ -95,7 +96,7 @@ static void send_action(target_t target, enum action a, int x, int y) {
         board_click();
         haptic_time = now_ms();
     }
-    if (radio_send(&f)) {
+    if (radio_send(link_state.generation, &f)) {
         last_sent = f.sequence;
         last_recipient = target;
 
@@ -105,7 +106,7 @@ static void send_action(target_t target, enum action a, int x, int y) {
     describe();
 }
 static void select_index(uint8_t index) {
-    if (index >= active.count || held || !select_target(&g, active.entries[index].target))
+    if (!link_state.ready || index >= active.count || held || !select_target(&g, active.entries[index].target))
         return;
     measured[0] = 0;
     browser_active = false;
@@ -116,7 +117,7 @@ static void select_index(uint8_t index) {
     describe();
 }
 static void apply_scene(void) {
-    if (!needs_sync && active.revision == staging.map.revision) {
+    if (link_state.ready && active.revision == staging.map.revision) {
         if (scene_crc(&active) == staging.crc)
             confirm_pending = true;
         return;
@@ -133,21 +134,23 @@ static void apply_scene(void) {
             chosen = i;
     page_ready = false;
     text_staging = (text_snapshot_t){0};
-    ignore_touch = g.touch || ignore_touch;
+    link_state.ignore_touch = g.touch || link_state.ignore_touch;
     g = (gesture_t){.emit = send_action, .target = active.entries[chosen].target};
-    armed = !held;
+    // Require an all-up reading after commit, including presses still in debounce.
+    link_state.keys_armed = false;
+    raw_since = now_ms();
     held_target = (target_t){0};
     picker = false;
-    needs_sync = false;
+    link_state.ready = true;
     status_text = "Ready";
     describe();
 }
 static void controls(uint32_t now) {
     uint8_t cmd, bytes[66], n;
     uint32_t age;
-    while (radio_receive(&cmd, bytes, &n, &age)) {
+    while (radio_receive(link_state.generation, &cmd, bytes, &n, &age)) {
         if (cmd == 4) {
-            if (age >= TEXT_TIMEOUT_MS || n < 18)
+            if (!link_state.ready || age >= TEXT_TIMEOUT_MS || n < 18)
                 continue;
             uint16_t slot = u16(bytes + 9);
             bool exists = false;
@@ -168,13 +171,16 @@ static void controls(uint32_t now) {
             continue;
         }
         if (cmd == 2) {
-            if (age < 10000 && scene_part(&staging, session, bytes, n, now) &&
-                (needs_sync || staging.map.revision >= active.revision))
+            if (link_accepts_manifest(&link_state) && age < 10000 &&
+                scene_part(&staging, session, bytes, n, now) &&
+                (staging.map.revision > active.revision ||
+                 (staging.map.revision == active.revision && scene_crc(&active) == staging.crc)))
                 apply_scene();
             continue;
         }
         packet_t f;
-        if (!decode(&f, bytes, n) || f.session != session || f.flags || age >= f.ttl)
+        if (!link_state.ready || !decode(&f, bytes, n) || f.session != session || f.flags ||
+            age >= f.ttl)
             continue;
         if (f.kind == 2 && !f.y && f.action == STATE && f.sequence == last_sent &&
             f.sequence != last_ack && f.slot == last_recipient.slot &&
@@ -243,7 +249,7 @@ static void controls(uint32_t now) {
         } else if (f.action == FIND_STOP && !f.y && !f.slot && !f.x) {
             latest_control = f.sequence;
             find_until = 0;
-        } else if (f.action == SELECT && !needs_sync && f.revision == active.revision) {
+        } else if (f.action == SELECT && f.revision == active.revision) {
             uint32_t expected_epoch = (uint16_t)f.x | ((uint32_t)(uint16_t)f.y << 16);
             if (expected_epoch &&
                 (expected_epoch != attitude.orientation_epoch || f.ttl > 100 ||
@@ -276,10 +282,8 @@ static void touch(lv_event_t *ev) {
     uint32_t now = now_ms();
     activity = now;
     if (event == LV_EVENT_PRESSED) {
-        if (held || raw_keys || g.side || needs_sync) {
-            ignore_touch = true;
+        if (!link_touch_press(&link_state, held || raw_keys || g.side))
             return;
-        }
         g.tap_pending = false;
         origin = point;
         float radius = hypotf(point.x - 184, point.y - 215);
@@ -291,11 +295,11 @@ static void touch(lv_event_t *ev) {
         else
             g.touch = true;
     } else if (event == LV_EVENT_PRESSING) {
-        if (!ignore_touch && ring && hypotf(point.x - 184, point.y - 215) >= 55)
+        if (!link_state.ignore_touch && ring && hypotf(point.x - 184, point.y - 215) >= 55)
             ring_move(&g, angle(point), now);
     } else {
-        if (ignore_touch) {
-            ignore_touch = false;
+        if (link_state.ignore_touch) {
+            link_state.ignore_touch = false;
             return;
         }
         if (!g.touch)
@@ -346,11 +350,8 @@ static void key_edges(uint8_t keys, uint32_t now) {
     if (keys && !held)
         held_target = g.target;
     held = keys;
-    if (!armed) {
-        if (!held)
-            armed = true;
+    if (!link_key_edges(&link_state, held))
         return;
-    }
     if (changed)
         activity = now;
     if (changed & 16) {
@@ -379,17 +380,17 @@ static void key_edges(uint8_t keys, uint32_t now) {
 static void update_keys(uint32_t now) {
     uint8_t raw;
     if (!board_keys(&raw)) {
-        if (held & 4)
+        if (link_state.keys_armed && (held & 4))
             send_action(held_target, VOICE_STOP, 0, 0);
         held = raw_keys = 0;
         g.side = g.tap_pending = false;
-        armed = false;
+        link_state.keys_armed = false;
         physical_fault = true;
         return;
     }
     if (physical_fault) {
         physical_fault = false;
-        armed = false;
+        link_state.keys_armed = false;
         raw_since = now;
     }
     if (raw != raw_keys) {
@@ -400,9 +401,9 @@ static void update_keys(uint32_t now) {
     if ((held & 16) && !(raw & 16)) {
         g.dx = g.dy = 0;
     }
-    if (now - raw_since >= 18 && (raw != held || !armed))
+    if (now - raw_since >= 18 && (raw != held || !link_state.keys_armed))
         key_edges(raw, now);
-    if (held & 1 && armed && !back_menu && !g.side && !g.touch && now - back_since >= 700) {
+    if (held & 1 && link_state.keys_armed && !back_menu && !g.side && !g.touch && now - back_since >= 700) {
         back_menu = picker = true;
         describe();
     }
@@ -442,14 +443,11 @@ static void motion(uint32_t now) {
     if (g.side && (raw_keys & 16)) {
         if (now - haptic_time < 35)
             return;
-        float x = fabsf(w[2]) < 1.5f ? 0 : -w[2] * dt * 8;
-        float y = fabsf(w[0]) < 1.5f ? 0 : w[0] * dt * 8;
-        side_motion(&g, x, y, now);
-        side_tick(&g, now);
-    } else if (!g.side && !needs_sync && now - last_pose >= 200) {
+        side_rotation(&g, attitude.q, w, dt, now);
+    } else if (!g.side && link_state.ready && now - last_pose >= 200) {
         if (pose_seq == UINT32_MAX)
             esp_restart();
-        if (radio_pose(session, ++pose_seq, attitude.q, continuity_reports ? 0 : 1,
+        if (radio_pose(link_state.generation, session, ++pose_seq, attitude.q, continuity_reports ? 0 : 1,
                        attitude.orientation_epoch, (uint32_t)(sample_us / 1000))) {
             if (continuity_reports)
                 continuity_reports--;
@@ -460,7 +458,7 @@ static void motion(uint32_t now) {
 static void update_selection(void) {
     uint8_t index;
     if (resolve_selection(&pending_selection, &active,
-                          held || raw_keys || g.touch || g.side || ignore_touch,
+                          held || raw_keys || g.touch || g.side || link_state.ignore_touch,
                           attitude.orientation_epoch, now_ms(), &index)) {
         if (index != chosen) {
             measured[0] = 0;
@@ -471,7 +469,7 @@ static void update_selection(void) {
         confirm_pending = true;
         describe();
     }
-    if (confirm_pending && !needs_sync && radio_joined()) {
+    if (confirm_pending && link_state.ready && (link_state.generation & 1u)) {
         if (seq == UINT32_MAX)
             esp_restart();
         packet_t f = {.kind = 4,
@@ -483,7 +481,7 @@ static void update_selection(void) {
                       .x = 2,
                       .ttl = 5000,
                       .uptime = now_ms()};
-        if (radio_send(&f)) {
+        if (radio_send(link_state.generation, &f)) {
             seq = f.sequence;
             confirm_pending = false;
         }
@@ -494,21 +492,37 @@ static void list_interaction(lv_event_t *ev) {
     if (event == LV_EVENT_PRESSED) {
         activity = now_ms();
         g.tap_pending = false;
-        if (!held && !raw_keys && !g.side)
+        if (link_touch_press(&link_state, held || raw_keys || g.side))
             g.touch = true;
     } else if (event == LV_EVENT_RELEASED || event == LV_EVENT_PRESS_LOST) {
         g.touch = false;
-        ignore_touch = false;
+        link_state.ignore_touch = false;
     }
 }
 static void poll(lv_timer_t *timer) {
     (void)timer;
     uint32_t now = now_ms();
     board_service_haptic(now);
+    if (link_observe(&link_state, radio_generation())) {
+        // The SDK owns commissioning. Invalidate only application state here.
+        link_state.ignore_touch = link_state.ignore_touch || g.touch;
+        g = (gesture_t){.emit = send_action, .target.slot = g.target.slot};
+        staging = (staging_t){0};
+        pending_selection.slot = 0;
+        confirm_pending = picker = browser_active = page_ready = ring = false;
+        text_staging = (text_snapshot_t){0};
+        measured[0] = document[0] = 0;
+        held_target = last_recipient = (target_t){0};
+        last_sent = last_ack = find_until = 0;
+        last_hello = now - 2000;
+        status_text = (link_state.generation & 1u) ? "Syncing targets" : "Waiting for Zigbee";
+        describe();
+    }
     controls(now);
     update_keys(now);
-    beacon_enable(!(raw_keys & 16) && !g.side && radio_joined());
+    beacon_enable(!(raw_keys & 16) && !g.side && (link_state.generation & 1u));
     motion(now);
+    side_tick(&g, (raw_keys & 16) != 0, now);
     update_selection();
     static uint32_t last_magnetic;
     if (!g.side && now - last_magnetic >= 100 && now - haptic_time > 200) {
@@ -518,10 +532,11 @@ static void poll(lv_timer_t *timer) {
             diagnostics_mag(session, sample_us, field);
         last_magnetic = now;
     }
-    if (needs_sync && radio_joined() && now - last_hello >= 2000) {
+    if (!link_state.ready && (link_state.generation & 1u) && now - last_hello >= 2000) {
         packet_t hello = {
             .kind = 4, .session = session, .action = STATE, .x = 1, .ttl = 5000, .uptime = now};
-        radio_send(&hello);
+        if (radio_send(link_state.generation, &hello))
+            link_state.hello_sent = true;
         last_hello = now;
     }
     bool finding = find_until && (int32_t)(find_until - now) > 0;
@@ -568,7 +583,7 @@ void app_main(void) {
     if (!board_keys(&held))
         held = 0;
     raw_keys = held;
-    armed = false;
+    link_state.keys_armed = false;
     raw_since = now_ms();
     radio_init();
     beacon_init();

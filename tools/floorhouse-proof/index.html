@@ -1,0 +1,23 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Редактор общей сцены</title><style>
+body{background:#f1efe8;color:#262820;font:16px system-ui;margin:0;padding:clamp(8px,3vw,32px)}
+main{max-width:900px;background:#faf9f5;border-radius:12px;padding:1em;margin:auto}
+</style><main><floorhouse-scene-editor></floorhouse-scene-editor></main>
+<script type="module">
+import '../../clients/floorhouse-scene-editor.mjs';
+let scene=await fetch('../../examples/scene.json').then(r=>r.json());
+const subscribers=new Set(), commands=[];
+const editor=document.querySelector('floorhouse-scene-editor');
+editor.context={sceneId:scene.scene_id,cardId:'synthetic-card',dashboard:'synthetic-dashboard',cellPx:32,
+ hass:{user:{is_admin:true},connection:{subscribeMessage:async cb=>{subscribers.add(cb);return ()=>subscribers.delete(cb);}},
+ async callWS(msg) {
+   commands.push(msg.type);
+   if(msg.type==='spatial_scene/get') return structuredClone(scene);
+   if(msg.type==='spatial_scene/nearby') return ['Папоротник','Пальма'].map((label,n)=>({id:'plant:'+n,label,distance_m:n+1,geometry_age_s:null,readings:{влажность:{value:n?null:24,unit:'%',age_s:n?null:4}}}));
+   if(msg.type!=='spatial_scene/replace'||msg.expected_revision!==scene.revision)throw Error('Конфликт');
+   scene={...msg.scene,revision:scene.revision+1};
+   for(const cb of subscribers) cb({scene_id:scene.scene_id,revision:scene.revision});
+   return structuredClone(scene);
+ }}};
+window.fixture={snapshot:()=>structuredClone(scene),commands};
+</script></html>

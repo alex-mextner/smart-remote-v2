@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {readFileSync} from 'node:fs';
+import {FloorhouseSession} from './floorhouse-session.mjs';
+import {floorhouseSceneView} from './floorhouse-view.mjs';
+const input = () => JSON.parse(readFileSync(new URL('../examples/scene.json',import.meta.url)));
+const id='plant:fern', patch=x=>({mode:'schematic',id,layout:{x}});
+function fixture() {
+  const f={scene:input(), wait:null, store:new Map(), subscribers:new Set()};
+  const hass={connection:{subscribeMessage:async cb=>{f.subscribers.add(cb);return ()=>f.subscribers.delete(cb);}},
+    async callWS(msg) {
+      if(msg.type==='spatial_scene/get')return structuredClone(f.scene);
+      assert.equal(msg.type,'spatial_scene/replace');
+      if(f.wait)await f.wait;
+      if(msg.expected_revision!==f.scene.revision) throw Error('conflict');
+      f.scene={...msg.scene,revision:f.scene.revision+1};
+      for(const cb of f.subscribers)cb(f.scene);
+      return structuredClone(f.scene);
+    }};
+  f.make=(cardId='A')=>new FloorhouseSession(hass,{sceneId:f.scene.scene_id,cardId,dashboard:'demo',
+    storage:{getItem:k=>f.store.get(k),setItem:(k,v)=>f.store.set(k,v),removeItem:k=>f.store.delete(k)}});
+  return f;
+}
+test('in-flight edits survive save; a changed card cannot adopt its response',async()=>{
+  const f=fixture(), s=f.make();await s.open();
+  const metrics=JSON.stringify(f.scene.objects);
+  s.stage(patch(1));let release;f.wait=new Promise(r=>{release=r;});
+  const p=s.save();s.stage(patch(2));release();await p;
+  assert.equal(f.scene.schematic[id].x,1);assert.equal(s.working.schematic[id].x,2);
+  assert.equal(s.ops.length,1);assert.equal(JSON.stringify(f.scene.objects),metrics);
+  await s.save();assert.equal(f.scene.schematic[id].x,2);assert.equal(f.store.size,0);
+  await s.close();assert.equal(f.subscribers.size,0);
+});
+test('stale draft requires explicit reconciliation and preserves same-field conflict',async()=>{
+  const f=fixture(), s=f.make();await s.open();s.stage(patch(15));await s.close();
+  f.scene.revision++; f.scene.schematic[id].x=50;
+  const restored=f.make();await restored.open();
+  await assert.rejects(()=>restored.save());assert.throws(()=>restored.rebase());
+  const other=f.make('B');await other.open();assert.equal(other.ops.length,0);
+  restored.discard();assert.equal(restored.working.schematic[id].x,50);
+});
+test('rebase a non-overlapping change without discarding new metadata',async()=>{
+  const f=fixture(), s=f.make();await s.open();s.stage(patch(33));
+  f.scene.objects[0].label='Новое имя';f.scene.revision++;
+  await s.refresh();s.rebase();await s.save();assert.equal(f.scene.objects[0].label,'Новое имя');
+  assert.equal(f.scene.schematic[id].x,33);
+});
+test('only bound schematic objects move; legacy and unknown items survive projection',()=>{
+  const scene=input(), unknown={type:'chair',x:5,y:6,passthrough:{future:true}};
+  const bound={type:'chair',x:5,y:6,passthrough:{scene_object_id:id}};
+  const cfg={passthrough:{scene_id:scene.scene_id},floors:[{objects:[unknown,bound]}]};
+  const projected=floorhouseSceneView(cfg,scene);
+  assert.equal(projected.floors[0].objects[0],unknown);
+  assert.equal(projected.floors[0].objects[1].x,scene.schematic[id].x);
+  assert.equal(bound.x,5);assert.equal(floorhouseSceneView(cfg,null),cfg);
+});

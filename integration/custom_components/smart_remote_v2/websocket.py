@@ -8,6 +8,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import callback
 from .const import DOMAIN
 from .core.scene import RevisionConflict
+from .plant_freshness import plant_details
 
 
 def _runtime(hass):
@@ -79,9 +80,12 @@ def subscribe(hass, connection, msg):
 )
 @callback
 def nearby(hass, connection, msg):
-    result = _runtime(hass).scene.nearby(
+    runtime = _runtime(hass)
+    result = runtime.scene.nearby(
         msg["origin"], msg["radius_m"], msg["frame_id"], msg.get("kind")
     )
+    if msg.get("kind") == "plant":
+        plant_details(hass, connection.user, runtime.config.get("plant_sensors", {}), result)
     connection.send_result(msg["id"], result)
 
 

@@ -15,14 +15,16 @@ idf.py size
 
 The app image is `build/smart_remote_v2.bin`. The optional commissioning configuration is compiled separately with `idf.py -B build-commissioning -DIDF_TARGET=esp32c6 -DSDKCONFIG=sdkconfig-commissioning -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.commissioning" build`. It enables magnetic sampling and USB telemetry without changing the normal build. A blank board also needs the bootloader and partition table. Use the exact addresses in `build/flasher_args.json` or ESP-IDF’s generated flash command. Install the host integration and ZHA quirk before pairing. Enable joining on the intended coordinator and power on the handset. It sends a boot HELLO until configured target metadata arrives. Each reboot invalidates the local target map and outstanding control state. Persistent Zigbee network credentials reside in the device’s Zigbee partitions. Erasing flash removes the pairing.
 
+After a successful network join or rejoin the handset requests a fresh target manifest. Local network-loss signals invalidate queued radio frames, staged pages, pending selections and held gestures. Input resumes after a complete manifest and release of controls held across synchronization. The existing boot session and sequence history continue across a radio interruption. Commissioning follows the Zigbee SDK signal handler.
+
 ## Controls
 
 | Input | Behavior |
 | --- | --- |
 | Target title or Back hold | Open manual selection. Tap left/right to choose the previous/next slot. |
 | Media circle | Tap a sector for navigation or the center for OK. Move around its rim for volume. A rapid initial counterclockwise arc mutes. Explicit Unmute is below the circle. |
-| Side | Hold and rotate the handset for relative movement. Release stops motion. Two short stationary presses click. A stationary hold opens the target context menu. The motion threshold cancels the long-press menu until release. |
-| Pointer / Scroll | The gateway marks the current app as a configured browser. The handset emits pointer movement only for this case with the pointer capability. Otherwise side movement produces scroll ticks for a capable target. Each hold locks the mode until release. |
+| Side | Hold and rotate the handset for relative movement. Release stops motion. Two short stationary presses click. A stationary hold opens the target context menu. A net displacement of four pointer counts starts a drag and cancels pending clicks. The 650 ms context timer runs on the key poll even when no fresh IMU sample arrives. |
+| Pointer / Scroll | The gateway marks the current app as a configured browser. The handset emits pointer movement only for this case with the pointer capability. Otherwise side movement produces scroll ticks for a capable target. Each hold locks the mode until release. Gravity defines screen axes at any grip roll. Twisting about the nose produces no cursor motion. Pointing within about six degrees of straight up or down suspends movement until the axes are well defined again. |
 | Light | Vertical swipe changes brightness by five percentage points. Horizontal swipe changes color temperature by 100 K. Four colored pads address host-defined presets. Center sends the power command. |
 | Plants | Info narrates all nearby plants. The host sends complete list pages, each up to3,072 UTF-8 bytes, assembled atomically from at most 64 chunks. A page header shows page/total and nearby count. The footer previous/Info/next zones browse the read-only group list; they never select an individually controllable pot. The previous page stays visible while a replacement arrives. |
 | Front keys | Back on release, Power on press, Voice press/release, Play/Pause on press. The receiver owns voice capture and its timeout. |
