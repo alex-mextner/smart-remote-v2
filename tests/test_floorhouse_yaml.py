@@ -59,8 +59,7 @@ class FloorhouseYamlTests(IsolatedAsyncioTestCase):
         self.assertEqual(runtime.scene.snapshot(), before)
         self.assertEqual(read_scene(self.path), before)
         # A reload is needed after an uncertain filesystem write.
-        with self.assertRaises(OSError):
-            await async_unload_entry(self.hass, self.entry)
+        self.assertTrue(await async_unload_entry(self.hass, self.entry))
         await async_setup_entry(self.hass, self.entry)
         runtime = self.hass.data[DOMAIN]
         self.path.write_text(yaml.safe_dump(candidate))
@@ -81,3 +80,55 @@ class FloorhouseYamlTests(IsolatedAsyncioTestCase):
             self.path.write_text(invalid)
             with self.assertRaises(ValueError):
                 read_scene(self.path)
+
+    async def test_gateway_migrates_and_recovers_session_watermarks_after_second_write_failure(self):
+        self.configure_yaml()
+        from custom_components.smart_remote_v2.durable import DurableState
+        from custom_components.smart_remote_v2.runtime import Runtime
+
+        cfg = dict(self.config, scene_yaml_file=self.path.name)
+        cfg.pop('scene_file', None)
+        Path(self.hass.config.path('provider.json')).write_text(json.dumps(cfg))
+        durable = DurableState(self.hass, self.hass.config.path('.storage', DOMAIN + '_durable.json'))
+        base = Runtime(self.hass, cfg, self.seed, self.storage)
+        legacy = base.snapshot()
+        legacy['sessions'] = {fixtures.IEEE: {'session': 99, 'last': 40, 'retired': [34]}}
+        legacy['host_sequences'] = {fixtures.IEEE: {'session': 99, 'reserved': 64}}
+        await durable.async_save(legacy)
+        # Keep the real runtime and avoid contacting a coordinator at startup.
+        with patch.object(Runtime, '_initial_sync'):
+            await async_setup_entry(self.hass, self.entry)
+            rt = self.hass.data[DOMAIN]
+            before = rt.scene.snapshot()
+            self.assertEqual(rt.gate.export(), legacy['sessions'])
+            self.assertEqual(rt.host_reserved[fixtures.IEEE], 64)
+            self.assertNotIn('scene', await durable.async_load())
+            with patch.object(rt.storage.durable, 'async_save', side_effect=OSError('runtime disk')):
+                with self.assertRaisesRegex(OSError, 'runtime disk'):
+                    await rt.replace_scene(before, before['revision'])
+            with self.assertRaises(OSError):
+                rt.guard_storage()
+            self.assertEqual(rt.scene.snapshot(), before)
+            self.assertEqual(read_scene(self.path)['revision'], before['revision'] + 1)
+            await async_unload_entry(self.hass, self.entry)
+            await async_setup_entry(self.hass, self.entry)
+            recovered = self.hass.data[DOMAIN]
+            self.assertEqual(recovered.scene.snapshot(), read_scene(self.path))
+            self.assertEqual(recovered.gate.export(), legacy['sessions'])
+            self.assertEqual(recovered.host_reserved[fixtures.IEEE], 64)
+            await async_unload_entry(self.hass, self.entry)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.radio, [])
+
+    async def test_failed_legacy_migration_leaves_old_authority_intact(self):
+        self.configure_yaml()
+        from custom_components.smart_remote_v2.durable import DurableState
+        durable = DurableState(self.hass, self.hass.config.path('.storage', DOMAIN + '_durable.json'))
+        legacy = {'scene': self.seed, 'sessions': {}, 'host_sequences': {}}
+        await durable.async_save(legacy)
+        with patch.object(DurableState, 'async_save', side_effect=OSError('legacy disk')):
+            with self.assertRaisesRegex(OSError, 'legacy disk'):
+                await async_setup_entry(self.hass, self.entry)
+        self.assertNotIn(DOMAIN, self.hass.data)
+        self.assertEqual(await durable.async_load(), legacy)
+        self.assertEqual(read_scene(self.path), self.seed)

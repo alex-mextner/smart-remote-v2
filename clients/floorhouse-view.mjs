@@ -16,3 +16,15 @@ export function floorhouseSceneView(config, scene) {
   return {...config, floors:config.floors.map(floor => !floor.objects ? floor :
     {...floor,objects:floor.objects.map(project)})};
 }
+
+/** Legacy grouped moves/rotations must never silently alter fallback coordinates
+ * that a shared display would ignore. Explicit YAML imports still round-trip. */
+export function changesBoundGeometry(before, after) {
+  const objects = config => (config?.floors ?? []).flatMap(floor => floor.objects ?? []);
+  const previous = new Map(objects(before).map(o => [o.passthrough?.scene_object_id, o]));
+  previous.delete(undefined);
+  return objects(after).some(object => {
+    const old = previous.get(object.passthrough?.scene_object_id);
+    return old && ['x','y','w','h','rot'].some(key => old[key] !== object[key]);
+  });
+}

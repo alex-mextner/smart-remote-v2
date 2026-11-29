@@ -38,7 +38,10 @@ export class FloorhouseSession {
     if (generation !== this.generation) { await unsub(); return; }
     this.unsubscribe = unsub;
     await this.refresh();
-    if (generation !== this.generation || !this.base) return;
+  }
+  restoreDraft() {
+    if (this.hydrated) return;
+    this.hydrated = true;
     const record = this.storage?.getItem(this.key);
     if (record) {
       const draft = JSON.parse(record);
@@ -50,7 +53,6 @@ export class FloorhouseSession {
       this.working = working;
       this.latest = current;
     }
-    this.notify();
   }
   async close() {
     this.generation++;
@@ -67,6 +69,7 @@ export class FloorhouseSession {
     if (this.latest && fresh.revision < this.latest.revision) return;
     this.latest = fresh;
     if (!this.ops.length && !this.saving) this.working = this.base = fresh;
+    this.restoreDraft();
     this.notify();
   }
   stage(edit) {

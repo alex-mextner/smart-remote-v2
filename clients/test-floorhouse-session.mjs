@@ -54,3 +54,15 @@ test('only bound schematic objects move; legacy and unknown items survive projec
   assert.equal(projected.floors[0].objects[1].x,scene.schematic[id].x);
   assert.equal(bound.x,5);assert.equal(floorhouseSceneView(cfg,null),cfg);
 });
+test('draft hydrates on first accepted GET even when subscribe refresh supersedes open',async()=>{
+  const f=fixture(), first=f.make(); await first.open();first.stage(patch(77));await first.close();
+  const s=f.make(), pending=[];
+  s.client.get=()=>new Promise(resolve=>pending.push(resolve));
+  const opening=s.open();await new Promise(resolve=>setImmediate(resolve));
+  for(const cb of f.subscribers)cb({scene_id:f.scene.scene_id,revision:f.scene.revision});
+  assert.equal(pending.length,2);
+  pending[0](structuredClone(f.scene));await opening;
+  pending[1](structuredClone(f.scene));await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(s.working.schematic[id].x,77);
+  assert.equal(s.ops.length,1);
+});

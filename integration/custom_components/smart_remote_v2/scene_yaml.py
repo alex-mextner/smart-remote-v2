@@ -3,6 +3,7 @@
 import asyncio
 import copy
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -42,12 +43,43 @@ def read_scene(path):
     return SceneStore(scene).snapshot()
 
 
+def checkpoint(scene):
+    encoded = json.dumps(scene, sort_keys=True, ensure_ascii=False,
+                         allow_nan=False, separators=(",", ":")).encode()
+    return {"id": scene["scene_id"], "revision": scene["revision"],
+            "sha256": hashlib.sha256(encoded).hexdigest()}
+
+
+def check_authority(saved, filename, scene):
+    if "scene" in saved and saved["scene"] != scene:
+        raise ValueError("Export the current full published scene to YAML before migration")
+    if saved.get("scene_yaml_file", filename) != filename:
+        raise ValueError("Explicit offline migration required to change the scene YAML path")
+    anchor = saved.get("scene_checkpoint")
+    if anchor is None:
+        return
+    current = checkpoint(scene)
+    if (anchor["id"] != current["id"] or anchor["revision"] > current["revision"]
+            or (anchor["revision"] == current["revision"] and anchor != current)):
+        raise ValueError("Scene YAML identity, revision or contents diverge from the last publication")
+
+
 class YamlSceneState:
-    def __init__(self, hass, path, base):
+    def __init__(self, hass, path, base, durable, filename, saved):
         self.hass = hass
         self.path = path
         self.base = base
         self.faulted = False
+        self.publishing = False
+        self.durable = durable
+        self.filename = filename
+        self.anchor = checkpoint(base)
+        self.previous = {k: v for k, v in saved.items() if k != "scene"}
+        self.first_save = True
+
+    @property
+    def effects_blocked(self):
+        return self.faulted or self.publishing
 
     def _save(self, candidate):
         if self.faulted:
@@ -88,8 +120,8 @@ class YamlSceneState:
         finally:
             os.close(lock)
 
-    async def async_save(self, data):
-        pending = self.hass.async_add_executor_job(self._save, data["scene"])
+    async def _write_scene(self, scene):
+        pending = self.hass.async_add_executor_job(self._save, scene)
         cancelled = False
         while not pending.done():
             try:
@@ -101,6 +133,44 @@ class YamlSceneState:
             # The caller will not publish; fail closed until reload reconciles disk.
             self.faulted = True
             raise asyncio.CancelledError
+
+    def private_state(self, state):
+        result = {**self.previous, **{k: v for k, v in state.items() if k != "scene"},
+                  "scene_yaml_file": self.filename, "scene_checkpoint": self.anchor}
+        # A temporarily absent handset must not lose its retired session list
+        # or its host sequence reservations if it is attached again later.
+        for key in ("sessions", "host_sequences"):
+            result[key] = {**self.previous.get(key, {}), **state.get(key, {})}
+        return result
+
+    async def migrate(self, saved):
+        # Stage the authority switch while YAML still equals the exported legacy
+        # scene. A killed migration can restart from either complete format.
+        if "scene" in saved:
+            await self.durable.async_save(self.private_state(saved))
+
+    async def async_save(self, data):
+        if self.faulted:
+            raise OSError("Scene persistence faulted; reload required")
+        candidate = data["scene"]
+        changed = candidate != self.base
+        self.publishing = changed
+        try:
+            if changed or self.first_save:
+                await self._write_scene(candidate)
+                self.anchor = checkpoint(candidate)
+            state = self.private_state(data)
+            await self.durable.async_save(state)
+            self.previous = state
+            self.first_save = False
+        except RevisionConflict:
+            self.faulted = True
+            raise
+        except (Exception, asyncio.CancelledError):
+            self.faulted = True
+            raise
+        finally:
+            self.publishing = False
 
 
 def yaml_path(root, filename):

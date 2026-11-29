@@ -34,7 +34,9 @@ export class FloorhouseSceneEditor extends HTMLElement {
     super();
     this.attachShadow({mode:'open'}).append(template.content.cloneNode(true));
     this.$ = id => this.shadowRoot.getElementById(id);
-    this.$('object').onchange = this.$('mode').onchange = () => this.fields();
+    this.$('object').onchange = () => {this.invalidateQuery(); this.fields();};
+    this.$('radius').oninput = () => this.invalidateQuery();
+    this.$('mode').onchange = () => this.fields();
     this.$('form').onsubmit = event => {event.preventDefault(); this.run(() => this.stage());};
     this.$('save').onclick = () => this.run(() => this.session.save());
     this.$('merge').onclick = () => this.run(async () => {await this.session.refresh(); this.session.rebase();});
@@ -55,6 +57,7 @@ export class FloorhouseSceneEditor extends HTMLElement {
   disconnectedCallback() { this.stop(); }
   stop() {
     const old = this.session;
+    this.endPlanDrag?.();
     this.session = undefined;
     this.generation = (this.generation ?? 0)+1;
     old?.close().catch(() => {});
@@ -95,9 +98,11 @@ export class FloorhouseSceneEditor extends HTMLElement {
     const s = this.session;
     if (!s?.working) return;
     if (this.lastScene !== s.latest) {
+      if (this.lastScene?.revision !== s.latest.revision) this.invalidateQuery();
       this.lastScene = s.latest;
       this.dispatchEvent(new CustomEvent('floorhouse-scene',{detail:s.latest}));
     }
+    this.emitDraft(s.working);
     const select = this.$('object'), id = select.value;
     select.replaceChildren(...s.working.objects.map(row => new Option(row.label ?? row.id,row.id)));
     if (s.working.objects.some(o => o.id === id)) select.value=id;
@@ -176,11 +181,65 @@ export class FloorhouseSceneEditor extends HTMLElement {
     };
     handle.onpointercancel = () => {start=null;this.fields();};
   }
+  emitDraft(scene) {
+    this.dispatchEvent(new CustomEvent('floorhouse-scene-draft',{detail:scene}));
+  }
+  startObjectDrag(event, id, cell) {
+    const s=this.session, layout=s?.working?.schematic?.[id];
+    if (!layout || !this._context?.hass.user?.is_admin || !(cell>0)) return false;
+    if (event.button !== 0) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    this.endPlanDrag?.();
+    this.$('object').value=id;
+    this.$('mode').value='schematic';
+    this.fields();
+    const base=s.working, startX=event.clientX, startY=event.clientY;
+    const delta=(pixel,start)=>Math.round((pixel-start)/cell*4)/4;
+    const values=e=>({x:layout.x+delta(e.clientX,startX),y:layout.y+delta(e.clientY,startY)});
+    const move=e=>{
+      if(e.pointerId!==event.pointerId || s.working!==base) return;
+      this.emitDraft({...base,schematic:{...base.schematic,[id]:{...layout,...values(e)}}});
+    };
+    const stop=()=>{
+      document.removeEventListener('pointermove',move);
+      document.removeEventListener('pointerup',finish);
+      document.removeEventListener('pointercancel',cancel);
+      this.endPlanDrag=null;
+      this.emitDraft(s.working);
+    };
+    const finish=e=>{
+      if(e.pointerId!==event.pointerId) return;
+      stop();
+      if(s.working!==base) return;
+      const point=values(e);
+      if(point.x!==layout.x || point.y!==layout.y) this.run(()=>s.stage({mode:'schematic',id,layout:point}));
+    };
+    const cancel=e=>{if(e.pointerId===event.pointerId) stop();};
+    this.endPlanDrag=stop;
+    document.addEventListener('pointermove',move);
+    document.addEventListener('pointerup',finish);
+    document.addEventListener('pointercancel',cancel);
+    return true;
+  }
+  async saveDraft() {
+    const s=this.session;
+    if (!s?.ops.length) return false;
+    if (s.saving) throw new Error('Сцена уже сохраняется');
+    await s.save();
+    return true;
+  }
+  invalidateQuery() {
+    this.querySequence = (this.querySequence ?? 0) + 1;
+    this.$('results').textContent = '';
+  }
   async nearby() {
+    this.invalidateQuery();
+    const seq=this.querySequence;
     const s=this.session, scene=s.latest, id=this.$('object').value, m=scene.objects.find(o=>o.id===id)?.metric;
     if(!m) throw new Error('Сначала укажите измеренную точку объекта');
     const rows=await s.client.nearby({origin:m.position_m,radius_m:this.$('radius').valueAsNumber,frame_id:m.frame_id,kind:'plant'});
-    if(s!==this.session || this.$('object').value!==id) return;
+    if(seq!==this.querySequence || s!==this.session || this.$('object').value!==id) return;
     this.$('results').textContent = rows.length ? rows.map(plantSummary).join('\n') : 'Растений в радиусе нет';
   }
 }

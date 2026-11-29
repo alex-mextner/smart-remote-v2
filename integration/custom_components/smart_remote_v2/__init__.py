@@ -10,7 +10,7 @@ from homeassistant.exceptions import HomeAssistantError
 from .const import DOMAIN
 from .runtime import Runtime
 from .durable import DurableState
-from .scene_yaml import YamlSceneState, read_scene, yaml_path
+from .scene_yaml import YamlSceneState, check_authority, read_scene, yaml_path
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
@@ -56,8 +56,8 @@ async def async_setup_entry(hass, entry) -> bool:
             raise ValueError("configuration too large")
         data = json.loads(p.read_text())
         if "scene_yaml_file" in data:
-            if data.get("scene_only") is not True or "scene_file" in data:
-                raise ValueError("scene_yaml_file needs standalone mode and a single scene authority")
+            if "scene_file" in data:
+                raise ValueError("Specify only one of scene_file and scene_yaml_file")
             path = yaml_path(Path(hass.config.path()), data["scene_yaml_file"])
             return data, read_scene(path), path
         seed = Path(data.get("scene_file", "spatial_scene.json"))
@@ -72,20 +72,15 @@ async def async_setup_entry(hass, entry) -> bool:
     storage = DurableState(hass, hass.config.path(".storage", DOMAIN + "_durable.json"))
     saved = await storage.async_load() or {}
     if path is not None:
-        if "scene" in saved and saved["scene"] != seed:
-            raise ValueError("Export the current full published scene to YAML before migration")
-        if saved and saved.get("scene_yaml_file") != config["scene_yaml_file"]:
-            if saved.get("scene_yaml_file") or saved.get("sessions") or saved.get("host_sequences"):
-                raise ValueError("Explicit offline migration required for existing gateway state")
-            await storage.async_save({"scene_yaml_file": config["scene_yaml_file"]})
-        elif not saved:
-            await storage.async_save({"scene_yaml_file": config["scene_yaml_file"]})
-        storage = YamlSceneState(hass, path, seed)
-        saved = {}
+        filename = config["scene_yaml_file"]
+        check_authority(saved, filename, seed)
+        storage = YamlSceneState(hass, path, seed, storage, filename, saved)
     elif "scene_yaml_file" in saved:
         raise ValueError("Export the latest YAML scene before switching persistence mode")
     runtime = Runtime(hass, config, saved.get("scene", seed), storage, saved)
     try:
+        if isinstance(storage, YamlSceneState):
+            await storage.migrate(saved)
         await runtime.start()
     except (Exception, asyncio.CancelledError):
         with suppress(Exception, asyncio.CancelledError):
@@ -98,5 +93,6 @@ async def async_setup_entry(hass, entry) -> bool:
 async def async_unload_entry(hass, entry) -> bool:
     runtime = hass.data.pop(DOMAIN, None)
     if isinstance(runtime, Runtime):
-        await runtime.close()
+        persist = not (isinstance(runtime.storage, YamlSceneState) and runtime.storage.faulted)
+        await runtime.close(persist=persist)
     return True

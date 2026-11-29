@@ -42,7 +42,7 @@ Reference cell Adafruit1578: 500 мА·ч, nominal29×36×4,75 мм, JST-PH2,0. 
 
 ## 5. Прошивка и pairing
 
-Готовые три flash-региона находятся в `firmware/dist/`. Сначала сверить `SHA256SUMS`. Для USB-прошивки использовать настоящий порт своего устройства, скорость по стабильности линии и **адреса из flasher_args.json**. В текущем образе bootloader0x0, partition-table0x8000, app0x10000. Полная команда и настройки зависят от установленного esptool; обычный ESP-IDF `idf.py -p PORT flash` формирует их из проекта.
+В архиве прошивки [alpha.2](https://github.com/alex-mextner/smart-remote-v2/releases/tag/v0.2.0-alpha.2) есть отдельно `firmware/dist/default/` и `firmware/dist/commissioning/`. Для обычной сборки выбрать `default`. Сверить `SHA256SUMS` в выбранном каталоге. Для USB-прошивки использовать настоящий порт своего устройства, скорость по стабильности линии и **адреса из flasher_args.json**. В текущем образе bootloader0x0, partition-table0x8000, app0x10000. Полная команда и настройки зависят от установленного esptool; обычный ESP-IDF `idf.py -p PORT flash` формирует их из проекта.
 
 Установить integration/quirk до первого ZHA interview. Включить join, запустить пульт, проверить HELLO→manifest→selection confirmation. В `smart_remote_v2.json` должны быть его реальный IEEE и реальные сущности HA. Проверить первые действия на отдельной тестовой цели.
 

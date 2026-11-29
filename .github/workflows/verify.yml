@@ -114,16 +114,62 @@ jobs:
           idf.py -D IDF_TARGET=esp32c6 -D SDKCONFIG_DEFAULTS="$defaults" build
           cmp dependencies.lock "$RUNNER_TEMP/handset-dependencies.lock"
       - name: Package and verify generated flash files
+        env:
+          HANDSET_CONFIGURATION: ${{ matrix.configuration }}
         run: |
           out="../ci-handset"
           sh tests/package-images.sh build "$out"
           cp -R licenses "$out/licenses"
           cp ../THIRD_PARTY_NOTICES.md "$out/"
+          python3 - "$out" <<'PY_BUILD'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          version = json.loads(Path("../integration/custom_components/smart_remote_v2/manifest.json").read_text())["version"]
+          project = Path("CMakeLists.txt").read_text()
+          if f'set(PROJECT_VER "{version}")' not in project:
+              raise SystemExit("Firmware and integration versions differ")
+          target = Path(sys.argv[1]) / "BUILD.json"
+          target.write_text(json.dumps({
+              "commit": os.environ["GITHUB_SHA"],
+              "version": version,
+              "configuration": os.environ["HANDSET_CONFIGURATION"],
+          }) + "\n")
+          PY_BUILD
           cd "$out"
           sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: smart-remote-v2-esp32c6-${{ matrix.configuration }}
           path: ci-handset/
+          if-no-files-found: error
+          retention-days: 14
+
+  release-package:
+    name: Package exact-commit release assets
+    needs: handset
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: smart-remote-v2-esp32c6-default
+          path: .work/release-input/default
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: smart-remote-v2-esp32c6-commissioning
+          path: .work/release-input/commissioning
+      - run: python3 tools/package-release.py --builds .work/release-input --output .work/release-assets
+      - run: sha256sum -c SHA256SUMS
+        working-directory: .work/release-assets
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smart-remote-v2-release-assets
+          path: .work/release-assets/
           if-no-files-found: error
           retention-days: 14

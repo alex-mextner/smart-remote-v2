@@ -2,8 +2,12 @@
 
 from pathlib import Path
 import re
+import sys
+import tempfile
+import time
 import textwrap
 from xml.sax.saxutils import escape
+from reportlab import rl_config
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import A4
@@ -22,6 +26,8 @@ from reportlab.platypus import (
 )
 from pypdf import PdfReader, PdfWriter
 from PIL import Image as PillowImage
+
+rl_config.invariant = 1
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "smart-remote-build-guide.pdf"
@@ -174,8 +180,8 @@ def md(text):
             continue
         if line.startswith("# "):
             result.append(para(line[2:], "h1"))
-        elif line.startswith("## "):
-            result.append(para(line[3:], "h2"))
+        elif line.startswith(("## ", "### ")):
+            result.append(para(line.split(" ", 1)[1], "h2"))
         elif line.startswith("!["):
             pass
         elif re.match(r"(?:\d+\.\s|-\s)", line):
@@ -203,7 +209,7 @@ def header(canvas, doc):
     canvas.setFont("GuideBold", 8)
     canvas.drawString(42, H - 29, "SMART REMOTE v2")
     canvas.setFont("Guide", 8)
-    canvas.drawRightString(W - 42, H - 29, "Revision B · 0.2.0-alpha.1")
+    canvas.drawRightString(W - 42, H - 29, "Revision B · 0.2.0-alpha.2")
     canvas.setStrokeColor(ACCENT)
     canvas.setLineWidth(0.7)
     canvas.line(42, H - 36, W - 42, H - 36)
@@ -224,13 +230,13 @@ def drawing(name, max_height=600):
     return Image(str(path), width=width*scale, height=height*scale)
 
 
-def main():
+def render():
     stage = ROOT / ".work" / "guide-content.pdf"
     stage.parent.mkdir(exist_ok=True)
     flow = [
         Spacer(1, 18),
         para("Пульт для всей комнаты", "h1"),
-        para("Сборочный комплект / 22 ноября 2026", "h2"),
+        para("Сборочный комплект / 29 ноября 2026", "h2"),
         para("ESP32-C6 · Touch AMOLED · Zigbee / ZHA · Home Assistant"),
         drawing("hero-white.png", 335),
         Spacer(1, 14),
@@ -241,7 +247,7 @@ def main():
             "Базовый бюджет: 11 321 RSD. С опциональным компасом: 12 211 RSD. Доставка, импорт и работа задаются отдельно в смете."
         ),
         para(
-            "Содержимое: сборка и приёмка, установка HA, API общей сцены, результаты проверок. В конце — оригинальные электрическая и монтажная схемы. Полный BOM, STEP/STL, исходники и образы находятся в комплекте репозитория."
+            "Сборка, установка Home Assistant, API общей сцены и проверки. В конце приведены электрическая и монтажная схемы. Образы двух профилей прошивки находятся в архиве выпуска alpha.2. CAD, плата и базовая смета остаются ревизией B."
         ),
         para("https://github.com/alex-mextner/smart-remote-v2", "small"),
         PageBreak(),
@@ -254,6 +260,8 @@ def main():
         "docs/requirements-status.md",
     ):
         content = (ROOT / file).read_text()
+        if file == "docs/verification.md":
+            content = content.split("\n## Архив проверок alpha.1", 1)[0]
         if file == "docs/requirements-status.md":
             # The same complete physical cycle is already in the assembly
             # chapter; omit its duplicate after the status tables in this PDF.
@@ -307,8 +315,26 @@ def main():
     )
     with OUT.open("wb") as f:
         writer.write(f)
-    print(f"{OUT}: {len(writer.pages)} pages, {OUT.stat().st_size} bytes")
+    return len(writer.pages)
 
 
 if __name__ == "__main__":
-    main()
+    with tempfile.NamedTemporaryFile(
+        mode="w", dir="/tmp", prefix="smart-remote-build-guide-", suffix=".log", delete=False
+    ) as log:
+        started = time.monotonic()
+
+        def report(message):
+            print(message, file=sys.stderr)
+            stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            print(stamp, message, file=log, flush=True)
+
+        report(f"Guide rendering started. Log: {log.name}")
+        try:
+            pages = render()
+            report(f"Rendered {pages} pages ({OUT.stat().st_size} bytes)")
+        except BaseException as error:
+            report(f"Guide rendering failed with {type(error).__name__}")
+            raise
+        finally:
+            report(f"Guide rendering finished after {time.monotonic() - started:.2f}s. Log: {log.name}")

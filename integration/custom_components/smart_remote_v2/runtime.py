@@ -209,6 +209,10 @@ class Runtime:
                 job.cancel()
         self.selected[ieee] = slot
 
+    def guard_storage(self):
+        if getattr(self.storage, "effects_blocked", False):
+            raise OSError("Scene publication is pending or faulted; effects are paused")
+
     async def worker(self, i):
         q = self.queues[i]
         while True:
@@ -255,6 +259,7 @@ class Runtime:
                     continue
                 t = self.bindings[p.target_slot]
                 async with self.action_locks[t.entity_id or t.object_id]:
+                    self.guard_storage()
                     if (
                         p.scene_revision != self.scene.revision
                         or (time.monotonic() - received) * 1000 > p.ttl_ms
@@ -382,6 +387,7 @@ class Runtime:
         if command not in cluster.server_commands:
             raise ValueError("custom ZHA quirk is not active")
         async with self.radio_locks[i], asyncio.timeout(3):
+            self.guard_storage()
             if command == 1:
                 packet = wire.decode(payload, "downlink")
                 check = self.send_checks.get((i, packet.session, packet.sequence)) if packet.kind == 3 else None

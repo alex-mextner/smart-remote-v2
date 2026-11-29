@@ -1,6 +1,6 @@
 # Smart Remote v2 handset
 
-Revision B, version **0.2.0-alpha.1**. The Waveshare ESP32-C6-Touch-AMOLED-2.06 runs an ESP-IDF end device. The touchscreen, keys, relative pointing and haptic feedback run locally. Zigbee endpoint 1 sends every device-control intent to the coordinator. The handset can start without an expansion PCB for a display and pairing check.
+Revision B, version **0.2.0-alpha.2**. The Waveshare ESP32-C6-Touch-AMOLED-2.06 runs an ESP-IDF end device. The touchscreen, keys, relative pointing and haptic feedback run locally. Zigbee endpoint 1 sends every device-control intent to the coordinator. The handset can start without an expansion PCB for a display and pairing check.
 
 ## Build
 
@@ -65,7 +65,7 @@ The hardware interface document controls connector orientation and pin ownership
 - [TI DRV2605L electrical characteristics and programming](https://www.ti.com/lit/ds/symlink/drv2605l.pdf)
 - [Precision Microdrives C10-100](https://www.precisionmicrodrives.com/datasheets/C10-100%20-%20datasheet-006.pdf)
 
-The packaged images in `dist/` were cross-compiled for ESP32-C6. Run `sha256sum -c SHA256SUMS` inside that directory to check them. Build packaging uses `tests/package-images.sh build dist`. The package contains three independent flash regions, preserving the NVS and Zigbee partitions on a normal update.
+Download the [alpha.2 firmware package](https://github.com/alex-mextner/smart-remote-v2/releases/tag/v0.2.0-alpha.2) for the ESP32-C6. Its `firmware/dist/default/` and `firmware/dist/commissioning/` directories each include `BUILD.json`, `flasher_args.json` and three distinct flash regions. Check `sha256sum -c SHA256SUMS` inside the chosen profile directory before flashing. A normal update preserves the NVS and Zigbee partitions. The prior [alpha.1 release](https://github.com/alex-mextner/smart-remote-v2/releases/tag/v0.2.0-alpha.1) retains its own images and verification results.
 
 ## Optional commissioning telemetry
 
