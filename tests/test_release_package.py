@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -21,7 +22,10 @@ VERSION = "0.2.0-alpha.2"
 class ReleasePackageTests(unittest.TestCase):
     def setUp(self):
         self.temp = self.enterContext(tempfile.TemporaryDirectory())
-        self.root = Path(self.temp) / "source"
+        self.root = Path(self.temp).resolve() / "source"
+        git_env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        git_env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        self.enterContext(patch.dict(os.environ, git_env, clear=True))
         self.root.mkdir()
         self.git("init", "-q")
         self.git("config", "user.name", "Package test")
