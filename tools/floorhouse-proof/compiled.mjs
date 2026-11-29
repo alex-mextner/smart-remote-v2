@@ -87,23 +87,32 @@ try {
   await page.locator('#rename-shared').click();await page.locator('#save').click();
   await page.waitForFunction(()=>fixture.scene().objects[1].label==='Фикус большой');
   const checkFieldBounds=async()=>{
-    const inside=await page.locator('floorhouse-scene-editor').evaluate(editor=>{
+    const bounds=await page.locator('floorhouse-scene-editor').evaluate(editor=>{
       const section=editor.shadowRoot.querySelector('section');
       const box=section.getBoundingClientRect(), style=getComputedStyle(section);
       const left=box.left+parseFloat(style.paddingLeft)+parseFloat(style.borderLeftWidth);
       const right=box.right-parseFloat(style.paddingRight)-parseFloat(style.borderRightWidth);
       const visible=[...editor.shadowRoot.querySelectorAll('#fields input,#fields select,#appearance')].filter(el=>el.getClientRects().length);
-      return visible.every(el=>{const r=el.getBoundingClientRect();return r.left>=left-.5 && r.right<=right+.5;});
+      return {left,right,controls:visible.map(el=>{
+        const r=el.getBoundingClientRect();
+        return {name:el.id || el.name,left:r.left,right:r.right};
+      })};
     });
-    assert.ok(inside,'fields or appearance select extend beyond editor content');
+    const names=bounds.controls.map(control=>control.name);
+    assert.ok(names.includes('x') && names.includes('appearance'),JSON.stringify(bounds));
+    for(const control of bounds.controls){
+      assert.ok(control.left>=bounds.left-.5 && control.right<=bounds.right+.5,JSON.stringify({width,control,bounds}));
+    }
   };
-  await checkFieldBounds();
   await page.locator('.obj[title="Фикус большой"]').waitFor({state:'attached'});
+  await page.locator('#appearance option:checked').filter({hasText:'Фикус большой'}).waitFor({state:'attached'});
+  await checkFieldBounds();
   await page.locator('#delete-shared').click();
   assert.equal(await page.locator('#confirm-delete').isHidden(),true);
   await page.locator('#detach-shared').click();
   await page.locator('[data-action="save"]').click();
   await page.waitForFunction(()=>!fixture.saved().floors[0].objects[0].scene_object_id);
+  await page.locator('#appearance option:checked').filter({hasText:'только на плане'}).waitFor({state:'attached'});
   await checkFieldBounds();
   await page.locator('#delete-shared').click();await page.locator('#confirm-delete').click();
   await page.locator('#save').click();await page.waitForFunction(()=>fixture.scene().objects.length===1);
