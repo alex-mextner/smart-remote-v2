@@ -1,0 +1,39 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>FloorHouse — синтетическая комната</title><style>body{margin:8px;font:16px system-ui;background:#f5f3ed}floorhouse-card{display:block;max-width:1040px}</style>
+<floorhouse-card></floorhouse-card>
+<script type="module">
+import './floorhouse-card.js';
+const sceneId='scene:proof', id='plant:proof';
+const frame={id:'world',parent_id:null,translation_m:[0,0,0],quaternion_wxyz:[1,0,0,0],accuracy_m:0,
+  provenance:{method:'synthetic',source_id:'test',timestamp:0,clock_id:'simulation'}};
+let scene={schema_version:1,scene_id:sceneId,revision:1,units:'m',root_frame_id:'world',frames:[frame],
+  objects:[{id,label:'Папоротник',kind:'plant',capabilities:[],metric:{frame_id:'world',position_m:[1,2],
+    accuracy_m:.1,provenance:{method:'synthetic',source_id:'test',timestamp:1,clock_id:'simulation'}}}],
+  schematic:{[id]:{x:1,y:1,width:1,height:1,extension:'keep'}}};
+const config={type:'custom:floorhouse-card',id:'synthetic-card',scene_id:sceneId,title:'Синтетическая комната',cell_px:40,
+  extension:{keep:'card'},floors:[{id:'floor',name:'Этаж',rooms:[{id:'room',name:'Комната',x:0,y:0,w:5,h:4}],
+    objects:[{type:'plant',x:1,y:1,w:1,h:1,scene_object_id:id,future_field:'keep'}]}]};
+if(location.hash==='#empty') {scene.objects=[];scene.schematic={};config.floors[0].objects=[];}
+if(location.hash==='#appearances') config.floors[0].objects.push({type:'plant',x:3,y:1,w:1,h:1});
+let savedConfig=structuredClone(config);
+const card=document.querySelector('floorhouse-card'), callbacks=new Set(), requests=[];
+const hass={states:{},user:{is_admin:true},connection:{subscribeMessage:async(cb,msg)=>{
+  if(msg.type==='spatial_scene/subscribe')callbacks.add(cb);
+  return ()=>callbacks.delete(cb);
+}},callApi:async()=>[],callService:()=>{throw Error('Unexpected physical service');},
+async callWS(msg) {
+ requests.push(msg.type);
+ if(msg.type==='spatial_scene/get')return structuredClone(scene);
+ if(msg.type==='spatial_scene/replace') {
+   if(msg.expected_revision!==scene.revision)throw Error('stale');
+   scene={...msg.scene,revision:scene.revision+1};
+   for(const cb of callbacks)cb({scene_id:scene.scene_id,revision:scene.revision});
+   return structuredClone(scene);
+ }
+ if(msg.type==='lovelace/config')return {views:[{cards:[structuredClone(savedConfig)]}]};
+ if(msg.type==='lovelace/config/save'){if(window.fixture.failNext){window.fixture.failNext=false;throw Error('Fixture save failure');}savedConfig=structuredClone(msg.config.views[0].cards[0]);return {}; }
+ return [];
+}};
+card.setConfig(config);card.hass=hass;
+window.fixture={scene:()=>structuredClone(scene),config,requests,saved:()=>structuredClone(savedConfig)};
+</script></html>

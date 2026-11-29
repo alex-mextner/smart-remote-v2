@@ -1,6 +1,7 @@
 #include "radio.h"
 #include "pose.h"
 #include "esp_zigbee_core.h"
+#include "zboss_api.h"
 #include "ha/esp_zigbee_ha_standard.h"
 #include "esp_timer.h"
 #include "esp_pm.h"
@@ -12,10 +13,12 @@
 #include <string.h>
 #define EP 1
 #define CLUSTER 0xfc31
-static atomic_bool joined;
+static _Atomic uint32_t generation;
+static bool tc_rejoin_pending;
+static uint32_t tc_rejoin_delay_ms = 3000;
 typedef struct {
     uint8_t cmd, size, bytes[66];
-    uint32_t received;
+    uint32_t received, generation;
 } received_t;
 static QueueHandle_t inbox;
 static uint32_t millis(void) { return esp_timer_get_time() / 1000; }
@@ -23,7 +26,7 @@ static esp_err_t incoming(esp_zb_core_action_callback_id_t id, const void *data)
     if (id != ESP_ZB_CORE_CMD_CUSTOM_CLUSTER_REQ_CB_ID)
         return ESP_OK;
     const esp_zb_zcl_custom_cluster_command_message_t *m = data;
-    received_t v = {.received = millis()};
+    received_t v = {.received = millis(), .generation = radio_generation()};
     if (!m || m->info.status != ESP_ZB_ZCL_STATUS_SUCCESS || m->info.cluster != CLUSTER ||
         m->info.command.direction != ESP_ZB_ZCL_CMD_DIRECTION_TO_SRV || m->info.command.is_common ||
         (m->info.header.fc & 4) || m->info.profile != ESP_ZB_AF_HA_PROFILE_ID ||
@@ -40,20 +43,29 @@ static esp_err_t incoming(esp_zb_core_action_callback_id_t id, const void *data)
     memcpy(v.bytes, p + 1, v.size);
     return xQueueSend(inbox, &v, 0) == pdTRUE ? ESP_OK : ESP_ERR_NO_MEM;
 }
-bool radio_receive(uint8_t *cmd, uint8_t *bytes, uint8_t *size, uint32_t *age) {
+bool radio_receive(uint32_t expected, uint8_t *cmd, uint8_t *bytes, uint8_t *size, uint32_t *age) {
     received_t v;
-    if (xQueueReceive(inbox, &v, 0) != pdTRUE)
-        return false;
+    do {
+        if (!link_current(expected, radio_generation()) || xQueueReceive(inbox, &v, 0) != pdTRUE)
+            return false;
+    } while (v.generation != expected);
     *cmd = v.cmd;
     *size = v.size;
     *age = millis() - v.received;
     memcpy(bytes, v.bytes, v.size);
     return true;
 }
-bool radio_joined(void) { return atomic_load(&joined); }
-static bool transmit(uint8_t cmd, const uint8_t *bytes, size_t size) {
-    if (size > POSE_BYTES || !radio_joined() || !esp_zb_lock_acquire(0))
+uint32_t radio_generation(void) { return atomic_load(&generation); }
+static void record_link(bool joined) {
+    atomic_store(&generation, link_signal(radio_generation(), joined));
+}
+static bool transmit(uint32_t expected, uint8_t cmd, const uint8_t *bytes, size_t size) {
+    if (size > POSE_BYTES || !esp_zb_lock_acquire(0))
         return false;
+    if (!link_current(expected, radio_generation())) {
+        esp_zb_lock_release();
+        return false;
+    }
     uint8_t payload[POSE_BYTES + 1] = {size};
     memcpy(payload + 1, bytes, size);
     esp_zb_zcl_custom_cluster_cmd_req_t r = {0};
@@ -72,18 +84,38 @@ static bool transmit(uint8_t cmd, const uint8_t *bytes, size_t size) {
     esp_zb_lock_release();
     return true;
 }
-bool radio_send(packet_t *f) {
+bool radio_send(uint32_t expected, packet_t *f) {
     uint8_t bytes[28];
     encode(bytes, f);
-    return transmit(0, bytes, 28);
+    return transmit(expected, 0, bytes, 28);
 }
-bool radio_pose(uint32_t session, uint32_t seq, const float q[4], uint8_t quality,
+bool radio_pose(uint32_t expected, uint32_t session, uint32_t seq, const float q[4], uint8_t quality,
                  uint32_t orientation_epoch, uint32_t sample_uptime_ms) {
     uint8_t bytes[POSE_BYTES];
     encode_pose(bytes, session, seq, sample_uptime_ms, q, quality, orientation_epoch);
-    return transmit(3, bytes, POSE_BYTES);
+    return transmit(expected, 3, bytes, POSE_BYTES);
 }
 static void steer(uint8_t mode) { esp_zb_bdb_start_top_level_commissioning(mode); }
+static void retry_tc_rejoin(uint8_t param) {
+    (void)param;
+    if (!tc_rejoin_pending)
+        return;
+    tc_rejoin_pending = false;
+    if (!(radio_generation() & 1u)) {
+        // Advance only for an actual retry, not duplicate failure notifications.
+        tc_rejoin_delay_ms *= 2;
+        if (tc_rejoin_delay_ms > 60000)
+            tc_rejoin_delay_ms = 60000;
+        // This callback runs on the Zigbee scheduler. Zero requests automatic
+        // buffer allocation from the pinned public ZBOSS 1.6.4 API.
+        zb_bdb_initiate_tc_rejoin(0);
+    }
+}
+static void cancel_tc_rejoin(void) {
+    tc_rejoin_pending = false;
+    tc_rejoin_delay_ms = 3000;
+    esp_zb_scheduler_alarm_cancel(retry_tc_rejoin, 0);
+}
 void esp_zb_app_signal_handler(esp_zb_app_signal_t *s) {
     switch (*s->p_app_signal) {
     case ESP_ZB_ZDO_SIGNAL_SKIP_STARTUP:
@@ -91,21 +123,40 @@ void esp_zb_app_signal_handler(esp_zb_app_signal_t *s) {
         break;
     case ESP_ZB_BDB_SIGNAL_DEVICE_FIRST_START:
     case ESP_ZB_BDB_SIGNAL_DEVICE_REBOOT:
-        if (s->esp_err_status == ESP_OK && !esp_zb_bdb_is_factory_new())
-            atomic_store(&joined, true);
-        else
+        if (s->esp_err_status == ESP_OK && !esp_zb_bdb_is_factory_new()) {
+            cancel_tc_rejoin();
+            record_link(true);
+        } else
             esp_zb_scheduler_alarm(steer, ESP_ZB_BDB_MODE_NETWORK_STEERING, 1000);
         break;
     case ESP_ZB_BDB_SIGNAL_STEERING:
-        atomic_store(&joined, s->esp_err_status == ESP_OK);
-        if (!radio_joined())
+        // Steering has its own retry path; do not run two recovery procedures.
+        cancel_tc_rejoin();
+        record_link(s->esp_err_status == ESP_OK);
+        if (s->esp_err_status != ESP_OK)
             esp_zb_scheduler_alarm(steer, ESP_ZB_BDB_MODE_NETWORK_STEERING, 3000);
         break;
     case ESP_ZB_COMMON_SIGNAL_CAN_SLEEP:
         esp_zb_sleep_now();
         break;
+    case ESP_ZB_BDB_SIGNAL_TC_REJOIN_DONE:
+        record_link(s->esp_err_status == ESP_OK);
+        if (s->esp_err_status == ESP_OK)
+            cancel_tc_rejoin();
+        else if (!tc_rejoin_pending) {
+            tc_rejoin_pending = true;
+            esp_zb_scheduler_alarm(retry_tc_rejoin, 0, tc_rejoin_delay_ms);
+        }
+        break;
     case ESP_ZB_ZDO_SIGNAL_LEAVE:
-        atomic_store(&joined, false);
+        if (s->esp_err_status == ESP_OK) {
+            cancel_tc_rejoin();
+            record_link(false);
+        }
+        break;
+    case ESP_ZB_NWK_SIGNAL_NO_ACTIVE_LINKS_LEFT:
+        if (s->esp_err_status == ESP_OK)
+            record_link(false);
         break;
     default:
         break;

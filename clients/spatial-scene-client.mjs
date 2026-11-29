@@ -43,11 +43,7 @@ export function withSchematic(scene, objectId, patch) {
   return next;
 }
 
-export function withMetricPosition(scene, objectId, position_m, measurement) {
-  const next=checkedScene(scene); const row=findObject(next,objectId);
-  if (!Array.isArray(position_m) || ![2,3].includes(position_m.length) || !position_m.every(finite)) {
-    throw new TypeError('Position must have two or three finite components in metres');
-  }
+function checkedMeasurement(measurement) {
   if (!object(measurement) || !identifier(measurement.frame_id) ||
       !finite(measurement.accuracy_m) || measurement.accuracy_m < 0) {
     throw new TypeError('A frame and declared measurement error are required');
@@ -57,6 +53,15 @@ export function withMetricPosition(scene, objectId, position_m, measurement) {
       !identifier(p.clock_id) || !finite(p.timestamp) || p.timestamp < 0) {
     throw new TypeError('Measurement provenance is required');
   }
+  return p;
+}
+
+export function withMetricPosition(scene, objectId, position_m, measurement) {
+  const next=checkedScene(scene); const row=findObject(next,objectId);
+  if (!Array.isArray(position_m) || ![2,3].includes(position_m.length) || !position_m.every(finite)) {
+    throw new TypeError('Position must have two or three finite components in metres');
+  }
+  const p=checkedMeasurement(measurement);
   const old=row.metric;
   if (old && old.frame_id !== measurement.frame_id) {
     throw new TypeError('A frame change needs an explicit transform of the whole metric geometry');

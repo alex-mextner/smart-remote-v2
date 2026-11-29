@@ -1,6 +1,6 @@
 """Gateway regressions against real Home Assistant and Zigpy, without owner devices.
 
-Run with Python 3.14 and the exact framework pins in PINNED below:
+Run with Python 3.14 and the exact framework pins in the selected test requirements file:
     python -m unittest discover -s tests -p test_runtime.py -v
 
 The HA event bus, states, service registry, ZCL schemas and durable files are real.
@@ -13,6 +13,7 @@ import copy
 import importlib.util
 import importlib.metadata
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -33,12 +34,9 @@ from custom_components.smart_remote_v2.runtime import Runtime
 
 IEEE = "00:11:22:33:44:55:66:77"
 SESSION = 0x11223344
-PINNED = {
-    "homeassistant": "2026.11.2",
-    "zigpy": "2.4.1",
-    "zha": "2.4.3",
-    "zha-quirks": "2.4.1",
-    "probatio": "0.13.0",
+FRAMEWORK_PROFILES = {
+    "current": "requirements-test.txt",
+    "ha-2026.9.3": "requirements-test-ha-2026.9.3.txt",
 }
 GOLDEN = bytes.fromhex("010144332211010000000700000002000b00feff0000f401d2040000")
 
@@ -46,8 +44,15 @@ GOLDEN = bytes.fromhex("010144332211010000000700000002000b00feff0000f401d2040000
 class FrameworkContract(unittest.TestCase):
     def test_test_environment_uses_exact_framework_pins(self):
         self.assertEqual(sys.version_info[:2], (3, 14))
-        for package, expected in PINNED.items():
-            with self.subTest(package=package):
+        profile = os.environ.get("SMART_REMOTE_HA_TEST_PROFILE", "current")
+        if profile == "ha-2026.9.3":
+            self.assertEqual(sys.version_info[:3], (3, 14, 6))
+        requirements = ROOT / FRAMEWORK_PROFILES[profile]
+        for line in requirements.read_text().splitlines():
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            package, expected = line.split("==", 1)
+            with self.subTest(profile=profile, package=package):
                 self.assertEqual(importlib.metadata.version(package), expected)
         self.assertTrue(callable(async_setup))
 

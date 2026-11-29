@@ -132,6 +132,13 @@ async def source(reader):
     yield reader
 
 
+async def first_stamp_after_startup(manager):
+    stamp = manager.started_at_ms + 1
+    while time.time_ns() // 1_000_000 < stamp:
+        await asyncio.sleep(0)
+    return stamp
+
+
 class VoiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_chunks_partial_tail_and_byte_limit(self):
         for n, limit, expected in [
@@ -202,7 +209,7 @@ class VoiceTests(unittest.IsolatedAsyncioTestCase):
         async with TestClient(
             TestServer(voice.application(manager, TOKEN, "example_tv"))
         ) as client:
-            stamp = int(time.time_ns() // 1_000_000)
+            stamp = await first_stamp_after_startup(manager)
             body = dict(
                 event_id="only_event_1", issued_at_ms=stamp, object_id="example_tv"
             )
@@ -244,3 +251,181 @@ class VoiceTests(unittest.IsolatedAsyncioTestCase):
                 "duplicate_or_old",
             )
             self.assertEqual(runs, [1])
+
+    async def test_release_before_press_cannot_open_mic_but_repress_can(self):
+        captures = []
+
+        async def run(stopped):
+            @contextlib.asynccontextmanager
+            async def microphone():
+                captures.append(stopped)
+                yield asyncio.StreamReader()
+
+            await voice.stream_voice(TV(), microphone, stopped)
+
+        manager = voice.VoiceController(run)
+        async with TestClient(
+            TestServer(voice.application(manager, TOKEN, "example_tv"))
+        ) as client:
+            stamp = await first_stamp_after_startup(manager)
+            headers = {"Authorization": "Bearer " + TOKEN}
+
+            async def post(action, event_id, press_number):
+                response = await client.post(
+                    f"/v1/voice/{action}", headers=headers,
+                    json=dict(
+                        event_id=event_id, issued_at_ms=stamp, object_id="example_tv",
+                        press_id=f"0200000000000001_00000007_{press_number:08x}",
+                    ),
+                )
+                self.assertEqual(response.status, 200)
+                return (await response.json())["status"]
+
+            self.assertEqual(await post("stop", "release_first", 1), "stopping")
+            self.assertEqual(await post("start", "delayed_start", 1), "duplicate_or_old")
+            self.assertEqual(captures, [])
+            self.assertEqual(await post("start", "new_press", 3), "starting")
+            self.assertEqual(await post("stop", "duplicate_release", 1), "duplicate_or_old")
+            self.assertEqual(len(captures), 1)
+            self.assertFalse(captures[0].is_set())
+            self.assertEqual(await post("stop", "new_release", 3), "stopping")
+            self.assertEqual(await post("start", "rapid_repress", 5), "starting")
+            async with asyncio.timeout(1):
+                while len(captures) < 2:
+                    await asyncio.sleep(0)
+            self.assertFalse(captures[1].is_set())
+
+    async def test_legacy_release_wins_same_millisecond_tie(self):
+        captures = []
+
+        async def run(stopped):
+            captures.append(stopped)
+            await stopped.wait()
+
+        manager = voice.VoiceController(run)
+        async with TestClient(
+            TestServer(voice.application(manager, TOKEN, "example_tv"))
+        ) as client:
+            body = dict(issued_at_ms=await first_stamp_after_startup(manager),
+                        object_id="example_tv")
+            headers = {"Authorization": "Bearer " + TOKEN}
+            await client.post("/v1/voice/stop", json=body | {"event_id": "legacy_stop"}, headers=headers)
+            delayed = await client.post(
+                "/v1/voice/start", json=body | {"event_id": "legacy_start"}, headers=headers
+            )
+            self.assertEqual((await delayed.json())["status"], "duplicate_or_old")
+            self.assertEqual(captures, [])
+
+    async def test_new_bridge_rejects_pending_press_from_before_restart(self):
+        captures = []
+
+        async def run(stopped):
+            captures.append(stopped)
+            await stopped.wait()
+
+        manager = voice.VoiceController(run)
+        async with TestClient(
+            TestServer(voice.application(manager, TOKEN, "example_tv"))
+        ) as client:
+            headers = {"Authorization": "Bearer " + TOKEN}
+            response = await client.post(
+                "/v1/voice/start", headers=headers,
+                json=dict(
+                    object_id="example_tv", event_id="queued_before_restart",
+                    issued_at_ms=manager.started_at_ms,
+                    press_id="0200000000000001_00000007_00000001",
+                ),
+            )
+            self.assertEqual((await response.json())["status"], "duplicate_or_old")
+            self.assertEqual(captures, [])
+
+    async def test_old_boot_cannot_open_after_new_boot_releases(self):
+        captures = []
+
+        async def run(stopped):
+            captures.append(stopped)
+            await stopped.wait()
+
+        manager = voice.VoiceController(run)
+        async with TestClient(
+            TestServer(voice.application(manager, TOKEN, "example_tv"))
+        ) as client:
+            headers = {"Authorization": "Bearer " + TOKEN}
+            stamp = manager.started_at_ms + 4
+            while time.time_ns() // 1_000_000 < stamp:
+                await asyncio.sleep(0)
+
+            async def post(action, event_id, boot, issued):
+                response = await client.post(
+                    f"/v1/voice/{action}", headers=headers,
+                    json=dict(
+                        object_id="example_tv", event_id=event_id, issued_at_ms=issued,
+                        press_id=f"0200000000000001_{boot:08x}_00000001",
+                    ),
+                )
+                self.assertEqual(response.status, 200)
+                return (await response.json())["status"]
+
+            self.assertEqual(await post("start", "new_boot_start", 8, stamp - 1), "starting")
+            self.assertEqual(await post("stop", "new_boot_stop", 8, stamp), "stopping")
+            self.assertEqual(
+                await post("start", "late_old_boot_start", 7, stamp - 3),
+                "duplicate_or_old",
+            )
+            self.assertEqual(len(captures), 1)
+
+    async def test_new_boot_release_stops_only_the_same_handset(self):
+        captures = []
+
+        async def run(stopped):
+            captures.append(stopped)
+            await stopped.wait()
+
+        manager = voice.VoiceController(run)
+        async with TestClient(
+            TestServer(voice.application(manager, TOKEN, "example_tv"))
+        ) as client:
+            headers = {"Authorization": "Bearer " + TOKEN}
+            stamp = manager.started_at_ms + 4
+            while time.time_ns() // 1_000_000 < stamp:
+                await asyncio.sleep(0)
+
+            async def post(action, event_id, handset, boot, issued):
+                response = await client.post(
+                    f"/v1/voice/{action}", headers=headers,
+                    json=dict(
+                        object_id="example_tv", event_id=event_id, issued_at_ms=issued,
+                        press_id=f"{handset:016x}_{boot:08x}_00000001",
+                    ),
+                )
+                self.assertEqual(response.status, 200)
+                return (await response.json())["status"]
+
+            self.assertEqual(await post("start", "boot_a_start", 1, 7, stamp - 3), "starting")
+            self.assertEqual(await post("stop", "other_handset_stop", 2, 8, stamp), "stopping")
+            self.assertEqual(len(captures), 1)
+            self.assertFalse(captures[0].is_set())
+            self.assertEqual(await post("stop", "boot_b_stop", 1, 8, stamp), "stopping")
+            self.assertTrue(captures[0].is_set())
+            self.assertEqual(
+                await post("stop", "late_boot_a_stop", 1, 7, stamp - 2), "duplicate_or_old"
+            )
+            self.assertEqual(
+                await post("start", "late_boot_b_start", 1, 8, stamp), "duplicate_or_old"
+            )
+            self.assertEqual(len(captures), 1)
+
+    async def test_duration_cap_ends_normally_without_hiding_other_timeouts(self):
+        tv = TV()
+        reader = asyncio.StreamReader()
+        await voice.stream_voice(tv, lambda: source(reader), asyncio.Event(), max_seconds=0.05)
+        self.assertTrue(tv.disconnected and tv.stream.ended)
+
+        class TimedOutTV(TV):
+            async def start_voice(self, timeout):
+                raise TimeoutError("transport timed out")
+
+        failure = TimedOutTV()
+        with self.assertRaisesRegex(TimeoutError, "transport timed out"):
+            await voice.stream_voice(failure, lambda: source(reader), asyncio.Event())
+        self.assertTrue(failure.disconnected)

@@ -59,15 +59,14 @@ void side_down(gesture_t *g, uint32_t now) {
     g->moved = g->menu = false;
     g->side_time = now;
     g->motion_time = now;
-    g->travel = g->dx = g->dy = 0;
+    g->dx = g->dy = 0;
 }
 void side_motion(gesture_t *g, float x, float y, uint32_t now) {
     if (!g->side || g->menu || now - g->side_time < 25)
         return;
-    g->travel += hypotf(x, y);
     g->dx += x;
     g->dy += y;
-    if (g->travel < 4)
+    if (!g->moved && hypotf(g->dx, g->dy) < 4)
         return;
     g->moved = true;
     g->tap_pending = false;
@@ -83,8 +82,22 @@ void side_motion(gesture_t *g, float x, float y, uint32_t now) {
         g->dy = fmodf(g->dy, 1.0f);
     }
 }
-void side_tick(gesture_t *g, uint32_t now) {
-    if (g->side && !g->moved && !g->menu && now - g->side_time >= 650) {
+void side_rotation(gesture_t *g, const float q[4], const float rates[3], float dt, uint32_t now) {
+    // Project world up into the plane normal to the longitudinal body Y axis.
+    // This removes pure roll and only depends on tilt, so yaw drift is immaterial.
+    float up_x = 2 * (q[1] * q[3] - q[0] * q[2]);
+    float up_z = 1 - 2 * (q[1] * q[1] + q[2] * q[2]);
+    float norm = hypotf(up_x, up_z);
+    if (norm < .1f)  // Within about six degrees of vertical the basis is ambiguous.
+        return;
+    float yaw = (up_x * rates[0] + up_z * rates[2]) / norm;
+    float pitch = (up_z * rates[0] - up_x * rates[2]) / norm;
+    float x = fabsf(yaw) < 1.5f ? 0 : -yaw * dt * 8;
+    float y = fabsf(pitch) < 1.5f ? 0 : pitch * dt * 8;
+    side_motion(g, x, y, now);
+}
+void side_tick(gesture_t *g, bool raw_down, uint32_t now) {
+    if (raw_down && g->side && !g->moved && !g->menu && now - g->side_time >= 650) {
         g->menu = true;
         g->tap_pending = false;
         g->emit(g->target, CONTEXT, 0, 0);
