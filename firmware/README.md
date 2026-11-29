@@ -85,6 +85,6 @@ The pinned Bosch SensorAPI transport defect is documented in [vendor/bmm150/UPST
 
 ## Verification scope
 
-`tests/run.sh` builds six native C executables covering gesture/protocol, scene invariants, gravity/yaw/bias behavior and stationary commissioning, 64-chunk text transfers Bosch bus-failure handling and the independent C/Python pose v2 golden packet. A successful ESP-IDF cross-build validates compilation/linking for the 2.06 BSP. It cannot validate actual touch orientation, gyroscope sign, charging, radio delivery or battery runtime. Those checks remain in the first-build procedure above.
+`tests/run.sh` builds seven native C executables. They cover gestures and wire framing, gravity-aligned pointer motion across grip roll, scene integrity, attitude and bias estimation, 64-chunk text transfers, Bosch bus-failure handling, the shared C/Python pose packet, and Zigbee rejoin safeguards. A successful ESP-IDF cross-build validates compilation/linking for the 2.06 BSP. It cannot validate actual touch orientation, gyroscope sign, charging, radio delivery or battery runtime. Those checks remain in the first-build procedure above.
 
 Packaged firmware combines project code, ESP-IDF, binary radio libraries, managed components and generated font glyphs. Include the [third-party license directory](licenses/) alongside redistributed flash images. The version pins are in [dependencies.lock](dependencies.lock).
