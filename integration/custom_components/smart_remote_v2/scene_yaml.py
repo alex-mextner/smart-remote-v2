@@ -99,9 +99,15 @@ class YamlSceneState:
             raw = yaml.safe_dump(candidate, allow_unicode=True, sort_keys=False).encode()
             if len(raw) > LIMIT:
                 raise ValueError("Scene YAML too large")
+            owner = self.path.stat()
             fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=self.path.name + ".")
             try:
                 with os.fdopen(fd, "wb") as stream:
+                    # A root-run HA container and a non-root private Git owner can
+                    # share a bind mount. Preserve the existing file owner while
+                    # retaining the temporary file's private 0600 permissions.
+                    if os.geteuid() == 0:
+                        os.fchown(stream.fileno(), owner.st_uid, owner.st_gid)
                     stream.write(raw)
                     stream.flush()
                     os.fsync(stream.fileno())
