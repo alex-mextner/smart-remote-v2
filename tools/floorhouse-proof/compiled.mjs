@@ -86,12 +86,25 @@ try {
   await page.locator('#shared-name').fill('Фикус большой');
   await page.locator('#rename-shared').click();await page.locator('#save').click();
   await page.waitForFunction(()=>fixture.scene().objects[1].label==='Фикус большой');
+  const checkFieldBounds=async()=>{
+    const inside=await page.locator('floorhouse-scene-editor').evaluate(editor=>{
+      const section=editor.shadowRoot.querySelector('section');
+      const box=section.getBoundingClientRect(), style=getComputedStyle(section);
+      const left=box.left+parseFloat(style.paddingLeft)+parseFloat(style.borderLeftWidth);
+      const right=box.right-parseFloat(style.paddingRight)-parseFloat(style.borderRightWidth);
+      const visible=[...editor.shadowRoot.querySelectorAll('#fields input,#fields select,#appearance')].filter(el=>el.getClientRects().length);
+      return visible.every(el=>{const r=el.getBoundingClientRect();return r.left>=left-.5 && r.right<=right+.5;});
+    });
+    assert.ok(inside,'fields or appearance select extend beyond editor content');
+  };
+  await checkFieldBounds();
   await page.locator('.obj[title="Фикус большой"]').waitFor({state:'attached'});
   await page.locator('#delete-shared').click();
   assert.equal(await page.locator('#confirm-delete').isHidden(),true);
   await page.locator('#detach-shared').click();
   await page.locator('[data-action="save"]').click();
   await page.waitForFunction(()=>!fixture.saved().floors[0].objects[0].scene_object_id);
+  await checkFieldBounds();
   await page.locator('#delete-shared').click();await page.locator('#confirm-delete').click();
   await page.locator('#save').click();await page.waitForFunction(()=>fixture.scene().objects.length===1);
   assert.equal(await page.evaluate(()=>fixture.saved().floors[0].objects[0].future_field),'keep');

@@ -5,8 +5,8 @@ import {FloorhouseSession} from './floorhouse-session.mjs';
 const template = document.createElement('template');
 template.innerHTML = `
 <style>
-:host([hidden]){display:none}:host{display:block;font:inherit;color:inherit}section{border:1px solid var(--divider-color,#bbb);border-radius:.6em;padding:.75em;display:grid;gap:.65em}
-h3,p{margin:0}label{display:grid;gap:.2em}.row,.fields{display:flex;flex-wrap:wrap;gap:.5em;align-items:end}.fields label{flex:1 1 7em}
+:host([hidden]){display:none}:host{display:block;font:inherit;color:inherit}section{border:1px solid var(--divider-color,#bbb);border-radius:.6em;padding:.75em;display:grid;grid-template-columns:minmax(0,1fr);gap:.65em}
+h3,p{margin:0}label{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;max-width:100%;gap:.2em}.row,.fields{display:flex;flex-wrap:wrap;gap:.5em;align-items:end}.fields label{flex:1 1 7em}
 input,select,button{font:inherit;max-width:100%;box-sizing:border-box;min-height:2.25em}.fields input,.fields select{width:100%}button{cursor:pointer}
 [hidden]{display:none!important}.pad{height:7em;position:relative;border:1px dashed currentColor;overflow:hidden;touch-action:none}
 .handle{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);touch-action:none;user-select:none}
